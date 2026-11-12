@@ -6,7 +6,9 @@ const html = htm.bind(h);
 
 const SPEEDS = [1, 1.5, 2];
 
-export function AudioPlayer({ src, isLocalBlob }) {
+// `trailing` is the message time (+ status ticks) of the bubble. It sits on the same
+// row as the duration, bottom-right, so the bubble has no empty line below the player.
+export function AudioPlayer({ src, isLocalBlob, trailing = null }) {
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -88,7 +90,7 @@ export function AudioPlayer({ src, isLocalBlob }) {
   const speed = SPEEDS[speedIdx];
 
   return html`
-    <div ref=${wrapRef} class="flex items-center gap-[8px] mb-1" style="min-width:240px">
+    <div ref=${wrapRef} class="flex items-center gap-[8px] ${trailing ? '' : 'mb-1'}" style="min-width:240px">
       <audio ref=${audioRef} preload="metadata">
         ${near ? html`
           <source src="${audioSrc}" type="audio/wav" />
@@ -120,8 +122,9 @@ export function AudioPlayer({ src, isLocalBlob }) {
           <div class="absolute top-1/2 -translate-y-1/2 w-[12px] h-[12px] bg-wa-teal rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
             style="left: calc(${progress}% - 6px)"></div>
         </div>
-        <div class="flex justify-between">
+        <div class="flex justify-between items-end">
           <span class="text-[11px] text-wa-secondary">${fmt(playing ? currentTime : duration)}</span>
+          ${trailing ? html`<span class="text-[11px] leading-[15px] whitespace-nowrap text-wa-secondary flex items-center gap-[3px]">${trailing}</span>` : null}
         </div>
       </div>
 

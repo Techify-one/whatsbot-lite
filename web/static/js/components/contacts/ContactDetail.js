@@ -1153,6 +1153,29 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                 ? members.find(mm => mm && mm.name === groupSender && mm.phone && String(mm.phone).startsWith('55'))
                 : null;
 
+              // ── Timestamp placement ────────────────────────────────────────────────
+              // The time is a right float, so it only shares the last line when that
+              // line is inline text. After a block (audio row, media, card) it fell to a
+              // line of its own, which looked like empty space under the message. These
+              // flags pick the cases where the time is rendered INSIDE the last element.
+              const isMediaPlaceholder = !m.revoked && !!(m.media_state && !m.media_path
+                && ['image', 'sticker', 'video', 'audio', 'document'].includes(m.media_type));
+              const hasCaption = !!mediaCaptionOf(displayContent);
+              const timeInAudio = !m.revoked && !isMediaPlaceholder && m.media_type === 'audio' && !hasCaption;
+              const timeOnImage = !m.revoked && !isMediaPlaceholder && !hasCaption
+                && (m.media_type === 'image' || m.media_type === 'sticker');
+              const statusIcon = (!isUser && !sandbox) ? (() => {
+                if (isFailed) return html`<${FailedIcon} />${!m.media_type && m._localId ? html`<${RetryIcon} onClick=${() => handleRetry(m._localId, m.content)} />` : ''}`;
+                if (isSending) return html`<${ClockIcon} />`;
+                const st = m.status || m._status;
+                if (st === 'sent') return html`<${SingleCheckIcon} />`;
+                if (st === 'delivered') return html`<${DoubleCheckIcon} color="#92a58c" />`;
+                if (st === 'read') return html`<${DoubleCheckIcon} />`;
+                if (st === 'operator') return html`<${DoubleCheckIcon} color="#92a58c" />`;
+                return html`<${DoubleCheckIcon} />`;
+              })() : '';
+              const timeNode = html`${statusIcon}${formatBubbleTime(m.ts)}`;
+
               return [dateSeparator, html`
                 <div key=${msgKey(m, i)} data-mid=${m._id} class="flex ${isFromMe ? 'justify-end' : 'justify-start'} ${isFirst ? 'mt-[12px]' : 'mt-[2px]'} ${(m.reactions && Object.keys(m.reactions).length) ? 'mb-[14px]' : ''}">
                   <div
@@ -1202,7 +1225,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                         </div>
                       `;
                     })() : ''}
-                    ${m.revoked ? '' : (m.media_state && !m.media_path && ['image', 'sticker', 'video', 'audio', 'document'].includes(m.media_type)) ? html`
+                    ${m.revoked ? '' : isMediaPlaceholder ? html`
                       <${MediaPlaceholder} phone=${phone} message=${m} readOnly=${sandbox} />
                       ${(() => {
                         // Only what the customer wrote: the AI's description/transcript is
@@ -1211,22 +1234,25 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                         return keep ? html`<span dangerouslySetInnerHTML=${{ __html: fmt(keep) }}></span>` : null;
                       })()}
                     ` : m.media_type === 'image' ? html`
-                      <img
-                        src="${m._isLocalBlob ? m.media_path : '/' + m.media_path}"
-                        alt="Imagem"
-                        class="rounded-[4px] max-w-full max-h-[300px] mb-1 cursor-pointer"
-                        style="min-width:120px"
-                        onClick=${(e) => {
-                          e.stopPropagation();
-                          setImagePreviewUrl(m._isLocalBlob ? m.media_path : '/' + m.media_path);
-                        }}
-                        loading="lazy"
-                      />
+                      <div class="relative w-fit max-w-full">
+                        <img
+                          src="${m._isLocalBlob ? m.media_path : '/' + m.media_path}"
+                          alt="Imagem"
+                          class="block rounded-[4px] max-w-full max-h-[300px] cursor-pointer ${timeOnImage ? '' : 'mb-1'}"
+                          style="min-width:120px"
+                          onClick=${(e) => {
+                            e.stopPropagation();
+                            setImagePreviewUrl(m._isLocalBlob ? m.media_path : '/' + m.media_path);
+                          }}
+                          loading="lazy"
+                        />
+                        ${timeOnImage ? html`<span class="wa-time-on-media">${timeNode}</span>` : null}
+                      </div>
                       ${mediaCaptionOf(displayContent)
                         ? html`<span dangerouslySetInnerHTML=${{ __html: fmt(mediaCaptionOf(displayContent))}}></span>`
                         : null}
                     ` : m.media_type === 'audio' ? html`
-                      <${AudioPlayer} src=${m.media_path} isLocalBlob=${m._isLocalBlob} />
+                      <${AudioPlayer} src=${m.media_path} isLocalBlob=${m._isLocalBlob} trailing=${timeInAudio ? timeNode : null} />
                       ${mediaCaptionOf(displayContent)
                         ? html`<span class="block text-[12px] text-wa-secondary italic" dangerouslySetInnerHTML=${{ __html: fmt(mediaCaptionOf(displayContent))}}></span>`
                         : null}
@@ -1242,12 +1268,15 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                         ? html`<span dangerouslySetInnerHTML=${{ __html: fmt(mediaCaptionOf(displayContent))}}></span>`
                         : null}
                     ` : m.media_type === 'sticker' ? html`
-                      <img
-                        src="${m._isLocalBlob ? m.media_path : '/' + m.media_path}"
-                        alt="Sticker"
-                        class="max-w-[160px] max-h-[160px] mb-1"
-                        loading="lazy"
-                      />
+                      <div class="relative w-fit max-w-full">
+                        <img
+                          src="${m._isLocalBlob ? m.media_path : '/' + m.media_path}"
+                          alt="Sticker"
+                          class="block max-w-[160px] max-h-[160px] ${timeOnImage ? '' : 'mb-1'}"
+                          loading="lazy"
+                        />
+                        ${timeOnImage ? html`<span class="wa-time-on-media">${timeNode}</span>` : null}
+                      </div>
                     ` : (m.media_type === 'location' || m.media_type === 'live_location') ? (() => {
                         // media_path here is "geo:lat,lng" (see _extract_media)
                         const m_path = m.media_path || '';
@@ -1256,14 +1285,12 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                           ? `https://www.google.com/maps?q=${encodeURIComponent(coords)}`
                           : null;
                         return html`
-                          <div class="flex flex-col gap-1">
-                            <a
-                              href=${mapsUrl || '#'}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              class="text-wa-teal text-[13px] underline"
-                            >📍 ${displayContent || coords || 'Localização'}</a>
-                          </div>
+                          <a
+                            href=${mapsUrl || '#'}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="text-wa-teal text-[13px] underline"
+                          >📍 ${displayContent || coords || 'Localização'}</a>
                         `;
                       })() : m.media_type === 'document' ? (() => {
                         const docUrl = m._isLocalBlob ? m.media_path : '/' + m.media_path;
@@ -1273,37 +1300,29 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                         const docName = mm ? mm[1] : 'Documento';
                         const docCaption = mediaCaptionOf(mm ? mm[2] : dc);
                         return html`
-                          <div class="flex flex-col gap-1">
-                            <a
-                              href=${docUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              class="flex items-center gap-1 text-wa-teal text-[13px] underline break-all"
-                            >📄 ${docName}</a>
-                            ${docCaption
-                              ? html`<span dangerouslySetInnerHTML=${{ __html: fmt(docCaption)}}></span>`
-                              : null}
-                          </div>
+                          <a
+                            href=${docUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="inline-flex items-center gap-1 text-wa-teal text-[13px] underline break-all"
+                          >📄 ${docName}</a>
+                          ${docCaption
+                            ? html`<span class="block mt-1" dangerouslySetInnerHTML=${{ __html: fmt(docCaption)}}></span>`
+                            : null}
                         `;
                       })() : html`<span dangerouslySetInnerHTML=${{ __html: fmt(displayContent)}}></span>`}
                     ${m.revoked ? html`
-                      <span class="italic text-wa-secondary flex items-center gap-[5px] text-[12px] mt-[2px]">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-1.85.63-3.55 1.69-4.9L16.9 18.31C15.55 19.37 13.85 20 12 20zm6.31-3.1L7.1 5.69C8.45 4.63 10.15 4 12 4c4.41 0 8 3.59 8 8 0 1.85-.63 3.55-1.69 4.9z"/></svg>
-                        ${m.revoke_scope === 'me' ? 'apagado para mim no WhatsApp' : 'apagado para todos no WhatsApp'}
-                      </span>
+                      <div class="flex items-end justify-between gap-[8px] mt-[2px]">
+                        <span class="italic text-wa-secondary inline-flex items-center gap-[5px] text-[12px]">
+                          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8 0-1.85.63-3.55 1.69-4.9L16.9 18.31C15.55 19.37 13.85 20 12 20zm6.31-3.1L7.1 5.69C8.45 4.63 10.15 4 12 4c4.41 0 8 3.59 8 8 0 1.85-.63 3.55-1.69 4.9z"/></svg>
+                          ${m.revoke_scope === 'me' ? 'apagado para mim no WhatsApp' : 'apagado para todos no WhatsApp'}
+                        </span>
+                        <span class="text-[11px] leading-[15px] whitespace-nowrap text-wa-secondary flex items-center gap-[3px] shrink-0">${timeNode}</span>
+                      </div>
                     ` : ''}
-                    <span class="float-right ml-[8px] mt-[4px] text-[11px] leading-[15px] whitespace-nowrap text-wa-secondary">
-                      ${(!isUser && !sandbox) ? (() => {
-                        if (isFailed) return html`<${FailedIcon} />${!m.media_type && m._localId ? html`<${RetryIcon} onClick=${() => handleRetry(m._localId, m.content)} />` : ''}`;
-                        if (isSending) return html`<${ClockIcon} />`;
-                        const st = m.status || m._status;
-                        if (st === 'sent') return html`<${SingleCheckIcon} />`;
-                        if (st === 'delivered') return html`<${DoubleCheckIcon} color="#92a58c" />`;
-                        if (st === 'read') return html`<${DoubleCheckIcon} />`;
-                        if (st === 'operator') return html`<${DoubleCheckIcon} color="#92a58c" />`;
-                        return html`<${DoubleCheckIcon} />`;
-                      })() : ''}${formatBubbleTime(m.ts)}
-                    </span>
+                    ${(timeInAudio || timeOnImage || m.revoked) ? null : html`
+                      <span class="float-right ml-[8px] mt-[4px] text-[11px] leading-[15px] whitespace-nowrap text-wa-secondary">${timeNode}</span>
+                    `}
                     ${(m.reactions && Object.keys(m.reactions).length) ? (() => {
                       const entries = Object.entries(m.reactions).filter(([, rs]) => rs && rs.length);
                       const total = entries.reduce((n, [, rs]) => n + rs.length, 0);

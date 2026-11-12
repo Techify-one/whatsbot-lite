@@ -588,6 +588,24 @@ html.dark .wa-scrollbar::-webkit-scrollbar-thumb:hover {
   word-break: break-word;
 }
 
+/* Message time drawn over the bottom-right corner of an image/sticker (no caption), so the
+   bubble does not grow an empty line under the picture. */
+.wa-time-on-media {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(11, 20, 26, 0.55);
+}
+
 /* Empty state background (WhatsApp's darker panel) */
 .wa-empty-bg {
   background-color: rgb(var(--wa-panel));
