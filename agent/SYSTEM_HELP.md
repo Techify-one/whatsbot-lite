@@ -32,6 +32,12 @@ O horário continua visível nas mensagens com mídia, sem precisar abrir o arqu
 
 [Abrir conversas]({{base_url}}/)
 
+### Selecionar todas as conversas de uma busca
+
+Na [lista de conversas]({{base_url}}/), faça a busca desejada e aguarde o resultado. Abra o menu **⋮ → Selecionar conversas** e, no menu da seleção, escolha **Selecionar todas**. O contador inclui todas as conversas encontradas na busca atual, não apenas as que cabem na tela; uma busca com 1.000 resultados seleciona as 1.000 conversas.
+
+Você pode desmarcar conversas individualmente antes de usar as ações em massa, como ativar ou desativar IA, fixar, marcar leitura, adicionar tags ou arquivar. **Limpar conversas selecionadas** desfaz a seleção. Ao mudar a busca ou alternar entre conversas e arquivadas, a seleção anterior é limpa para evitar ações sobre o resultado antigo. Enquanto a nova lista está carregando, aguarde antes de selecionar.
+
 ### Voltar no app instalado no celular
 
 Quando o WhatsBot está instalado na tela inicial do celular (como aplicativo), o botão de voltar do celular e a setinha **←** no canto superior esquerdo fazem a mesma coisa: de dentro de uma conversa ou de uma tela como Configurações, Plugins ou Arquivos, voltam **uma vez** para a lista de conversas. Se o aplicativo foi aberto direto numa conversa (por exemplo, ao tocar numa notificação), voltar também leva à lista em vez de fechar o aplicativo. Com o painel de informações do contato aberto, voltar fecha só o painel. No app instalado, as mensagens também ocupam mais da largura da tela. No navegador comum nada disso muda.

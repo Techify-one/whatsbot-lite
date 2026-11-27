@@ -69,6 +69,16 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const selectedRef = useRef(null);
   const typingTimers = useRef({});
   const contactsRef = useRef([]);
+  const filterKey = JSON.stringify([search, showArchived]);
+  const filterKeyRef = useRef(filterKey);
+  const loadedFilterKeyRef = useRef(null);
+  // Invalidate old requests immediately, including the search debounce window.
+  if (filterKeyRef.current !== filterKey) {
+    filterKeyRef.current = filterKey;
+    loadedFilterKeyRef.current = null;
+    listReq.current++;
+  }
+  useEffect(() => { setSelectedPhones([]); }, [filterKey]);
   const lastResolvedId = useRef(null);
   const triedArchivedRef = useRef(false);
   const pageVisibleRef = useRef(!document.hidden);
@@ -201,16 +211,20 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const enterSelection = useCallback(() => { setSelectionMode(true); setSelectedPhones([]); }, []);
   const exitSelection = useCallback(() => { setSelectionMode(false); setSelectedPhones([]); }, []);
   const toggleSelect = useCallback((phone) => {
+    if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     setSelectedPhones(prev => prev.includes(phone)
       ? prev.filter(p => p !== phone)
       : [...prev, phone]);
   }, []);
   const selectAllContacts = useCallback(() => {
-    setSelectedPhones(contactsRef.current.map(c => c.phone));
+    if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
+    // getContacts returns the complete filtered result, not a viewport/page.
+    setSelectedPhones([...new Set(contactsRef.current.map(c => c.phone))]);
   }, []);
   const clearSelection = useCallback(() => { setSelectedPhones([]); setSelectionMode(false); }, []);
 
   const handleBulkAI = useCallback(async (enabled) => {
+    if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
     await Promise.all(phones.map(p => toggleContactAI(p, enabled).catch(() => null)));
@@ -223,6 +237,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   }, [selectedPhones]);
 
   const handleBulkArchive = useCallback(async () => {
+    if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
     const archived = !showArchivedRef.current; // archive when viewing inbox, unarchive when viewing archived
@@ -257,6 +272,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   }, []);
 
   const _selectedTargets = useCallback(() => {
+    if (loadedFilterKeyRef.current !== filterKeyRef.current) return [];
     const current = contactsRef.current;
     return [...selectedPhones].map(p => current.find(c => c.phone === p)).filter(Boolean);
   }, [selectedPhones]);
@@ -295,6 +311,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
 
   // Pin/unpin all selected at once (pinned ones sort to the top).
   const handleBulkPin = useCallback(async (pinned) => {
+    if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
     await Promise.all(phones.map(p => pinContact(p, pinned).catch(() => null)));
@@ -304,6 +321,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   }, [selectedPhones, sortContacts]);
 
   const handleBulkMarkRead = useCallback(async () => {
+    if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
     await Promise.all(phones.map(p => markAsRead(p).catch(() => null)));
@@ -313,6 +331,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   }, [selectedPhones]);
 
   const handleBulkMarkUnread = useCallback(async () => {
+    if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
     await Promise.all(phones.map(p => markAsUnread(p).catch(() => null)));
@@ -346,6 +365,12 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   }, []);
 
   const handleSearchChange = useCallback((val) => {
+    if (filterKeyRef.current === JSON.stringify([val, showArchivedRef.current])) return;
+    listReq.current++;
+    loadedFilterKeyRef.current = null;
+    setSelectedPhones([]);
+    setLoading(true);
+    filterKeyRef.current = JSON.stringify([val, showArchivedRef.current]);
     setSearch(val);
     setCheckPhoneError(null);
   }, []);
@@ -359,10 +384,12 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   // stale search, the boot load overtaken by a WS refresh) is discarded.
   const fetchContacts = useCallback((q = '') => {
     const reqId = ++listReq.current;
+    const requestedKey = JSON.stringify([q, showArchivedRef.current]);
     setLoading(true);
     getContacts(q, showArchivedRef.current).then(res => {
-      if (reqId !== listReq.current) return;
+      if (reqId !== listReq.current || requestedKey !== filterKeyRef.current) return;
       if (res.ok) {
+        loadedFilterKeyRef.current = requestedKey;
         setContacts(res.data);
         contactsRef.current = res.data;
       }
