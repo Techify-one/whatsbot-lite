@@ -8,6 +8,7 @@ import htm from 'htm';
 import { PluginSettingsForm } from './PluginSettingsForm.js';
 import { PluginScreen } from './PluginScreen.js';
 import { authHeaders, handleUnauthorized } from '../services/api.js';
+import { filterPlugins } from '../utils/pluginSearch.js';
 
 const html = htm.bind(h);
 
@@ -48,6 +49,7 @@ function RestartBanner() {
 
 export function PluginsManager({ onPluginsChanged }) {
   const [plugins, setPlugins] = useState([]);
+  const [query, setQuery] = useState('');
   const [apiVersion, setApiVersion] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -253,6 +255,8 @@ export function PluginsManager({ onPluginsChanged }) {
   // (rendered in the modal below instead of the auto-generated settings form).
   const cfgPlugin = settingsOpen ? plugins.find(p => p.id === settingsOpen) : null;
   const cfgScreen = cfgPlugin ? (cfgPlugin.screens || []).find(s => s.config) : null;
+  const filteredPlugins = filterPlugins(plugins, query);
+  const searching = query.trim().length > 0;
 
   return html`
     <div>
@@ -276,6 +280,17 @@ export function PluginsManager({ onPluginsChanged }) {
         </div>
       </div>
 
+      <div class="plug-search-row">
+        <input type="search" class="wa-field plug-search-input" value=${query}
+          aria-label="Pesquisar plugins" placeholder="Pesquisar por nome, descrição, autor…"
+          onInput=${e => { setQuery(e.target.value); setMenuOpen(null); }} />
+        ${query ? html`<button type="button" class="plug-btn plug-btn--outline"
+          onClick=${() => setQuery('')}>Limpar pesquisa</button>` : null}
+        <span class="plug-search-count" role="status" aria-live="polite">
+          ${searching ? `${filteredPlugins.length} de ${plugins.length} plugins` : ''}
+        </span>
+      </div>
+
       ${plugins.length === 0
         ? html`
           <div class="plug-empty">
@@ -284,9 +299,14 @@ export function PluginsManager({ onPluginsChanged }) {
               Coloque um plugin em <code>storages/plugins/&lt;id&gt;/</code> ou importe um arquivo .zip.
             </div>
           </div>`
-        : html`
+        : filteredPlugins.length === 0
+          ? html`<div class="plug-empty">
+              <div class="font-medium mb-1">Nenhum plugin encontrado</div>
+              <div class="text-sm text-wa-secondary">Tente outros termos ou limpe a pesquisa para ver todos os plugins.</div>
+            </div>`
+          : html`
           <div class="plug-grid">
-            ${plugins.map(p => html`
+            ${filteredPlugins.map(p => html`
               <div key=${p.id} class="plug-card">
                 <div class="plug-card-head">
                   <div class="plug-title">

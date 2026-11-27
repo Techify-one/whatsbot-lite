@@ -291,6 +291,8 @@ A ajuda do sistema não cria plugins. No **Chat**, clique no botão **+** no top
 
 A página **Plugins** lista os plugins instalados em cartões. Em cada cartão, a chave liga ou desliga o plugin e o botão **Configurar** abre as opções dele; o menu **⋯** traz **Exportar**, **Atualizar** (envia um novo arquivo .zip mantendo os dados) e **Deletar**. No topo, **Importar (.zip)** instala um plugin e **Loja de Plugins** abre o catálogo. As opções exatas dependem de cada plugin.
 
+Para encontrar um plugin, digite no campo **Pesquisar plugins**, acima dos cartões. A pesquisa filtra na hora por nome, descrição, identificador, autor, versão e dependências, sem diferenciar maiúsculas ou acentos. Você pode combinar palavras, como “lembretes contato”; todas precisam aparecer nas informações do plugin. A contagem mostra quantos plugins correspondem à pesquisa. Se nenhum for encontrado, tente outros termos ou clique em **Limpar pesquisa** para voltar a ver todos. A pesquisa não ativa, desativa nem altera plugins. No computador, a página aproveita a largura disponível com dois cartões por linha; no celular, os cartões ficam em uma coluna.
+
 [Abrir plugins]({{base_url}}/plugins)
 
 ### Organizar projetos e conversas do Chat

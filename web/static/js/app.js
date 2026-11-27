@@ -794,7 +794,7 @@ function App({ onLogout, hasPassword }) {
             : tab === 'chat'
               ? html`<div class="h-full md:p-3"><${Chat} /></div>`
             : tab === 'plugins'
-            ? html`<div class="page-wrap max-w-5xl mx-auto p-4">
+            ? html`<div class="page-wrap p-4">
                 <${PageHeader} title="Plugins" onBack=${() => setTab('contacts')} />
                 <${PluginsManager} onPluginsChanged=${() => {
                   fetch('/api/plugins/manifest', { headers: authHeaders() }).then(r => r.json()).then(res => {
