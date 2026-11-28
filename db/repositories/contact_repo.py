@@ -545,21 +545,25 @@ def list_contacts(q: str = "", archived: bool = False) -> list[dict]:
         # Also match by message content (normal, private notes, transcriptions),
         # so the search bar finds a conversation by something that was said in it.
         msg_matched = _contact_ids_matching_message(ql, archived)
-        filtered = []
+        contact_matches = []
+        message_matches = []
         for c in results:
             if (ql in _fold(c["name"])
                     or ql in c["phone"]
                     or ql in _fold(c.get("group_name", ""))
                     or any(ql in _fold(t) for t in c.get("tags", []))):
-                filtered.append(c)
+                c["search_match"] = "contact"
+                contact_matches.append(c)
             elif c["id"] in msg_matched:
                 # Matched only by message content — show the matching excerpt so the
                 # operator sees why this conversation came up, and the message id so
                 # opening it can scroll straight to that message.
                 c["match_snippet"] = msg_matched[c["id"]]["snippet"]
                 c["match_msg_id"] = msg_matched[c["id"]]["id"]
-                filtered.append(c)
-        results = filtered
+                c["search_match"] = "message"
+                message_matches.append(c)
+        # Preserve pin/recency ordering inside each group, never across groups.
+        results = contact_matches + message_matches
 
     return results
 

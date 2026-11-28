@@ -440,6 +440,20 @@ em seguida: o payload traz `media_will_discard: true` quando isso vai acontecer.
 usuário pode apagar pela tela Arquivos: plugin que precisa de um arquivo para sempre deve gravar em
 `storages/plugins/<id>/`, nunca nessas pastas.
 
+**Localização e contatos compartilhados não são arquivos.** Nos eventos de mensagem (inclusive
+`message.sent` com `source="echo"`, enviado pelo próprio celular), `media_type` pode ser `location`,
+`live_location`, `contact` ou `contacts`. Localizações válidas usam `media_path="geo:lat,lng"` e
+`media_extras={"lat": ..., "lng": ..., "name": ..., "address": ...}` (nome/endereço opcionais);
+coordenadas zero são válidas. Sem coordenadas utilizáveis a mensagem continua no histórico, mas
+`media_path` é `None`. O GOWA costuma entregar os campos brutos `degreesLatitude`/`degreesLongitude`;
+os eventos do core já trazem os nomes normalizados. Contatos têm `media_path=None` e
+`media_extras={"contacts": [{"name": ..., "phone": ...}]}`; um contato com vários números pode trazer
+`phones` nessa entrada. O core aceita telefone direto ou extraído do `vcard`.
+`media_extras` é metadado transitório dos eventos/filters, não uma coluna do histórico: ao consultar
+mensagens salvas use `media_type`, `media_path` e `content`. Localização preserva nome/endereço no texto;
+contatos preservam cada nome/número em linhas `[Contato compartilhado: Nome (telefone)]`, inclusive
+quando há vários contatos ou texto adicional. Não tente abrir um caminho `geo:` no disco.
+
 Filters recebem `(ctx, value)` e devolvem o valor alterado; `None` cancela a etapa:
 
 ```python

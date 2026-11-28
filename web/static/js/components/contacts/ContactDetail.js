@@ -5,7 +5,11 @@ import { sendMessage, retrySend, sendImage, sendAudio, sendDocument, sendPresenc
 import { SendIcon, BackArrowIcon, DefaultAvatar, GroupAvatar, EmojiIcon, AttachIcon, MicIcon, SingleCheckIcon, DoubleCheckIcon, ClockIcon, FailedIcon, RetryIcon, StopIcon } from './icons.js';
 import { formatBubbleTime, isSameDay, formatDateSeparator, avatarUrl } from './utils.js';
 import { formatWhatsApp } from '../../utils/formatWhatsApp.js';
+import { documentName } from '../../utils/documentName.js';
 import { AudioPlayer } from './AudioPlayer.js';
+import { SearchIcon } from './icons.js';
+import { SharedContactCard, SharedLocationCard } from './SharedMessageCard.js';
+import { sharedContactsOf } from '../../services/sharedMessages.js';
 import { MediaPlaceholder } from './MediaPlaceholder.js';
 import { MessageContextMenu, CopyIcon, TrashIcon, ReplyIcon, ImproveIcon, copyToClipboard } from './MessageContextMenu.js';
 import { EmojiPicker } from './EmojiPicker.js';
@@ -31,7 +35,7 @@ function myReaction(message) {
 
 // ── Contact Detail (WhatsApp Web chat panel) ─────────────────────
 
-export function ContactDetail({ phone, onBack, messages, info, contact, onAvatarClick, contactTyping, setContactData, globalTags, groupParticipantsChanged = null, sandbox = false, api = null, scrollToMsg = null, onScrolledToMsg = null, onOpenParticipant = null, loadingOlder = false, loadingNewer = false, onLoadOlder = null, onLoadNewer = null, onJumpToMessage = null, onJumpToLatest = null }) {
+export function ContactDetail({ phone, onBack, messages, info, contact, onAvatarClick, contactTyping, setContactData, globalTags, groupParticipantsChanged = null, sandbox = false, api = null, scrollToMsg = null, onScrolledToMsg = null, onOpenParticipant = null, loadingOlder = false, loadingNewer = false, onLoadOlder = null, onLoadNewer = null, onJumpToMessage = null, onSearchConversation = null, onJumpToLatest = null }) {
   // Effective send API. Sandbox injects local (no-GOWA) endpoints; the contact
   // chat uses the real ones.
   const _api = {
@@ -52,6 +56,9 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
   const [aiReplyInChat, setAiReplyInChat] = useState(true);
   // pendingMedia: { type: 'image'|'audio', file, blob, filename, previewUrl }
   const [pendingMedia, setPendingMedia] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const phoneRef = useRef(phone);
+  phoneRef.current = phone;
   // Optional caption typed in the media-preview overlay (image/document only).
   const [mediaCaption, setMediaCaption] = useState('');
   // Group @mention autocomplete: list of participants + open menu state.
@@ -237,6 +244,12 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
     setReplyingTo(null);
     setEmojiOpen(false);
     setImagePreviewUrl(null);
+    setDragging(false);
+    setPendingMedia(prev => {
+      (prev?.items || []).forEach(i => i.previewUrl && URL.revokeObjectURL(i.previewUrl));
+      return prev && prev.type === 'batch' ? null : prev;
+    });
+    setMediaCaption('');
   }, [phone]);
 
   // Esc fecha somente o visualizador, sem tirar o usuário da conversa.
@@ -503,6 +516,10 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
     else if (qmsg.media_type === 'sticker') text = '🪧 Figurinha';
     else if (qmsg.media_type === 'document') text = '📄 Documento';
     else if (qmsg.media_type === 'location' || qmsg.media_type === 'live_location') text = '📍 Localização';
+    else if (qmsg.media_type === 'contact' || qmsg.media_type === 'contacts') {
+      const shared = sharedContactsOf(qmsg, text);
+      text = shared.length ? `👤 ${shared.map(card => card.name).join(', ')}` : '👤 Contato compartilhado';
+    }
     const fromMe = sandbox ? qIsUser : !qIsUser;
     const dn = isGroupChat
       ? (contact.group_name || phone)
@@ -758,24 +775,72 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
     docInputRef.current?.click();
   }
 
+  // Queue of files waiting for confirmation: pendingMedia = { type: 'batch', items }.
+  // Each item: { id, type: 'image'|'document', file, filename, previewUrl? }.
+  function addFilesToQueue(fileList, asDocument = false) {
+    const files = Array.from(fileList || []).filter(f => f && f.size !== undefined);
+    if (!files.length || sending || recording || !canSend) return;
+    if (pendingMedia && pendingMedia.type !== 'batch') return; // recorded audio pending
+    const items = files.map(file => {
+      const isImage = !asDocument && (file.type || '').startsWith('image/');
+      return {
+        id: `f_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        type: isImage ? 'image' : 'document',
+        file,
+        filename: file.name || 'arquivo',
+        previewUrl: isImage ? URL.createObjectURL(file) : null,
+      };
+    });
+    setPendingMedia(prev => ({
+      type: 'batch',
+      items: [...(prev && prev.type === 'batch' ? prev.items : []), ...items],
+    }));
+  }
+
   function requestImageSend(file) {
-    if (!file || sending || pendingMedia) return;
-    const previewUrl = URL.createObjectURL(file);
-    setPendingMedia({ type: 'image', file, previewUrl });
+    addFilesToQueue(file ? [file] : []);
   }
 
   function handleFileSelected(e) {
-    const file = e.target.files[0];
-    if (file) requestImageSend(file);
+    addFilesToQueue(e.target.files);
     if (fileInputRef.current) fileInputRef.current.value = '';
   }
 
   function handleDocSelected(e) {
-    const file = e.target.files[0];
-    if (file && !sending && !pendingMedia) {
-      setPendingMedia({ type: 'document', file, filename: file.name });
-    }
+    addFilesToQueue(e.target.files, true);
     if (docInputRef.current) docInputRef.current.value = '';
+  }
+
+  function removeQueuedFile(id) {
+    setPendingMedia(prev => {
+      if (!prev || prev.type !== 'batch') return prev;
+      const gone = prev.items.find(i => i.id === id);
+      if (gone?.previewUrl) URL.revokeObjectURL(gone.previewUrl);
+      const items = prev.items.filter(i => i.id !== id);
+      return items.length ? { ...prev, items } : null;
+    });
+  }
+
+  function hasFiles(e) {
+    return Array.from(e.dataTransfer?.types || []).includes('Files');
+  }
+
+  function handleDragOver(e) {
+    if (!hasFiles(e) || !canSend) return;
+    e.preventDefault();
+    if (!dragging) setDragging(true);
+  }
+
+  function handleDragLeave(e) {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    setDragging(false);
+  }
+
+  function handleDrop(e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setDragging(false);
+    addFilesToQueue(e.dataTransfer.files);
   }
 
   function handlePaste(e) {
@@ -793,18 +858,54 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
 
   function cancelPendingMedia() {
     if (pendingMedia?.previewUrl) URL.revokeObjectURL(pendingMedia.previewUrl);
+    (pendingMedia?.items || []).forEach(i => i.previewUrl && URL.revokeObjectURL(i.previewUrl));
     setPendingMedia(null);
     setMediaCaption('');
   }
 
   async function confirmPendingMedia() {
     if (!pendingMedia || sending) return;
+    if (pendingMedia.type === 'batch') return confirmBatch();
     const media = pendingMedia;
     const caption = mediaCaption.trim();
     setPendingMedia(null);
     setMediaCaption('');
     setSending(true);
     await ensureLiveEdge();
+    await sendOneMedia(media, caption);
+    setSending(false);
+  }
+
+  // Sends queued files one at a time; only the first carries the caption.
+  // Failed ones return to the queue so a retry never resends the successes.
+  async function confirmBatch() {
+    const items = pendingMedia.items;
+    const caption = mediaCaption.trim();
+    const sentPhone = phone;
+    setPendingMedia(null);
+    setMediaCaption('');
+    setSending(true);
+    await ensureLiveEdge();
+    const failed = [];
+    for (let i = 0; i < items.length; i++) {
+      if (phoneRef.current !== sentPhone) { failed.length = 0; break; }
+      const ok = await sendOneMedia(items[i], i === 0 ? caption : '');
+      if (!ok) failed.push(items[i]);
+    }
+    if (failed.length && phoneRef.current === sentPhone) {
+      setPendingMedia({
+        type: 'batch',
+        items: failed.map(f => ({
+          ...f,
+          previewUrl: f.type === 'image' ? URL.createObjectURL(f.file) : null,
+        })),
+      });
+    }
+    setSending(false);
+  }
+
+  async function sendOneMedia(media, caption) {
+    let ok = false;
 
     const localId = `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const localUrl = media.previewUrl
@@ -839,6 +940,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
     } : prev);
     try {
       const res = await sendPromise;
+      ok = !!res.ok;
       updateMsgByLocalId(localId, () => sandbox
         ? { _status: res.ok ? null : 'failed' }
         : { _status: res.ok ? null : 'failed', status: res.ok ? 'operator' : 'failed' });
@@ -846,7 +948,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
       console.error('Send media error:', err);
       updateMsgByLocalId(localId, () => ({ _status: 'failed' }));
     }
-    setSending(false);
+    return ok;
   }
 
   async function handleMicClick() {
@@ -948,7 +1050,13 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
   const hasText = input.trim().length > 0;
 
   return html`
-    <div class="flex flex-col h-full">
+    <div class="flex flex-col h-full relative"
+         onDragOver=${handleDragOver} onDragLeave=${handleDragLeave} onDrop=${handleDrop}>
+      ${dragging ? html`
+        <div class="absolute inset-0 z-50 flex items-center justify-center bg-wa-bg/80 border-2 border-dashed border-wa-teal pointer-events-none">
+          <span class="text-[16px] font-medium text-wa-text">Solte os arquivos para anexar</span>
+        </div>
+      ` : null}
       <!-- Header -->
       <div class="h-[59px] flex items-center px-4 bg-wa-panel border-b border-wa-border shrink-0">
         <button onClick=${onBack} class="lg:hidden text-wa-icon hover:text-wa-text mr-2 shrink-0">
@@ -977,8 +1085,15 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
             : info && info.name ? html`<div class="text-wa-secondary text-[13px] leading-tight">${phone}</div>` : null
           }
         </div>
-        <!-- Plugin actions. The right margin clears the fixed gear button (36px + 12px). -->
-        ${!sandbox ? html`<${Slot} name="chat.header.actions" ctx=${{ phone, contact, info, isGroup, rawName }} style="margin-right:44px" />` : null}
+        <!-- Header actions leave room for the fixed gear button. -->
+        ${!sandbox ? html`<div class="flex items-center shrink-0 gap-1" style="margin-right:44px">
+          <${Slot} name="chat.header.actions" ctx=${{ phone, contact, info, isGroup, rawName }} />
+          ${onSearchConversation ? html`<button type="button" onClick=${onSearchConversation}
+            title="Pesquisar nesta conversa" aria-label="Pesquisar nesta conversa"
+            class="flex items-center justify-center w-9 h-9 rounded-full text-wa-icon hover:bg-wa-hover hover:text-wa-text focus:outline-none focus:ring-2 focus:ring-wa-teal">
+            <${SearchIcon} />
+          </button>` : null}
+        </div>` : null}
       </div>
 
       <!-- Chat area with doodle pattern -->
@@ -1279,31 +1394,21 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                         />
                         ${timeOnImage ? html`<span class="wa-time-on-media">${timeNode}</span>` : null}
                       </div>
-                    ` : (m.media_type === 'location' || m.media_type === 'live_location') ? (() => {
-                        // media_path here is "geo:lat,lng" (see _extract_media)
-                        const m_path = m.media_path || '';
-                        const coords = m_path.startsWith('geo:') ? m_path.slice(4) : '';
-                        const mapsUrl = coords
-                          ? `https://www.google.com/maps?q=${encodeURIComponent(coords)}`
-                          : null;
-                        return html`
-                          <a
-                            href=${mapsUrl || '#'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="text-wa-teal text-[13px] underline"
-                          >📍 ${displayContent || coords || 'Localização'}</a>
-                        `;
-                      })() : m.media_type === 'document' ? (() => {
+                    ` : (m.media_type === 'contact' || m.media_type === 'contacts' || sharedContactsOf(m, displayContent).length > 0) ? html`
+                      <${SharedContactCard} message=${m} content=${displayContent} onOpenContact=${sandbox ? null : onOpenParticipant} />
+                    ` : (m.media_type === 'location' || m.media_type === 'live_location') ? html`
+                      <${SharedLocationCard} message=${m} content=${displayContent} />
+                    ` : m.media_type === 'document' ? (() => {
                         const docUrl = m._isLocalBlob ? m.media_path : '/' + m.media_path;
                         // content = "[Documento recebido: nome.ext]" + opcional "\nlegenda"
                         const dc = displayContent || '';
                         const mm = dc.match(/^\[Documento (?:recebido|enviado): ([^\]]+)\]\n?([\s\S]*)$/);
-                        const docName = mm ? mm[1] : 'Documento';
+                        const docName = documentName(m);
                         const docCaption = mediaCaptionOf(mm ? mm[2] : dc);
                         return html`
                           <a
                             href=${docUrl}
+                            download=${docName}
                             target="_blank"
                             rel="noopener noreferrer"
                             class="inline-flex items-center gap-1 text-wa-teal text-[13px] underline break-all"
@@ -1360,12 +1465,14 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
         ref=${fileInputRef}
         type="file"
         accept="image/*"
+        multiple
         class="hidden"
         onChange=${handleFileSelected}
       />
       <input
         ref=${docInputRef}
         type="file"
+        multiple
         class="hidden"
         onChange=${handleDocSelected}
       />
@@ -1373,7 +1480,28 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
       <!-- Media confirmation overlay -->
       ${pendingMedia && canSend ? html`
         <div class="flex flex-col items-center bg-wa-panel border-t border-wa-border px-[16px] py-[12px] shrink-0 gap-[10px]">
-          ${pendingMedia.type === 'image' ? html`
+          ${pendingMedia.type === 'batch' ? html`
+            <div class="flex flex-wrap justify-center gap-[8px] max-h-[220px] overflow-y-auto w-full">
+              ${pendingMedia.items.map(item => html`
+                <div key=${item.id} class="relative">
+                  ${item.type === 'image' ? html`
+                    <img src=${item.previewUrl} class="h-[80px] w-[80px] rounded-[8px] object-cover" />
+                  ` : html`
+                    <div class="flex items-center gap-[6px] h-[80px] w-[140px] bg-wa-inputBg border border-wa-border rounded-[8px] px-[8px]">
+                      <span class="text-[20px]">📄</span>
+                      <span class="text-[12px] text-wa-text break-all line-clamp-3">${item.filename}</span>
+                    </div>
+                  `}
+                  <button type="button" title="Remover" disabled=${sending}
+                    onClick=${() => removeQueuedFile(item.id)}
+                    class="absolute -top-[6px] -right-[6px] w-[20px] h-[20px] rounded-full bg-wa-panel border border-wa-border text-wa-text text-[12px] leading-none">×</button>
+                </div>
+              `)}
+              <button type="button" title="Adicionar mais arquivos" onClick=${pickDocument}
+                class="h-[80px] w-[80px] rounded-[8px] border border-dashed border-wa-border text-wa-secondary text-[24px]">+</button>
+            </div>
+            <span class="text-[12px] text-wa-secondary">${pendingMedia.items.length} arquivo(s)</span>
+          ` : pendingMedia.type === 'image' ? html`
             <img src=${pendingMedia.previewUrl} class="max-h-[200px] max-w-full rounded-[8px] object-contain" />
           ` : pendingMedia.type === 'document' ? html`
             <div class="flex items-center gap-[8px] bg-wa-inputBg border border-wa-border rounded-[8px] px-[14px] py-[10px] max-w-full">

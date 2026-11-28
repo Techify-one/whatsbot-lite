@@ -177,6 +177,43 @@ def get_page(contact_id: int, limit: int = 60, *, before: int | None = None,
     }
 
 
+def search(contact_id: int, query: str, limit: int = 20, *,
+           before: int | None = None) -> dict:
+    """Search the entire history in bounded chunks, newest matches first."""
+    from db.textmatch import fold, match_snippet
+
+    limit = max(1, min(int(limit), 50))
+    folded = fold(query.strip())
+    results = []
+    with get_engine().connect() as conn:
+        cursor = _cursor_of(conn, contact_id, before) if before is not None else None
+        if before is not None and cursor is None:
+            return {"found": False, "results": [], "has_more": False, "next_before": None}
+        while folded:
+            stmt = select(messages.c.id, messages.c.ts, messages.c.content).where(
+                (messages.c.contact_id == contact_id)
+                & messages.c.role.not_in(("tool_call", "system_notice")))
+            if cursor is not None:
+                ts, mid = cursor
+                stmt = stmt.where(or_(messages.c.ts < ts,
+                                      and_(messages.c.ts == ts, messages.c.id < mid)))
+            rows = conn.execute(stmt.order_by(
+                messages.c.ts.desc(), messages.c.id.desc()).limit(500)).mappings().all()
+            for row in rows:
+                if folded in fold(row["content"] or ""):
+                    results.append({"id": row["id"], "ts": row["ts"],
+                                    "snippet": match_snippet(row["content"], folded)})
+                    if len(results) > limit:
+                        break
+            if len(results) > limit or len(rows) < 500:
+                break
+            cursor = (rows[-1]["ts"], rows[-1]["id"])
+    has_more = len(results) > limit
+    results = results[:limit]
+    return {"found": True, "results": results, "has_more": has_more,
+            "next_before": results[-1]["id"] if has_more else None}
+
+
 def get_quoted(contact_id: int, page: list[dict]) -> dict[str, dict]:
     """Messages cited by ``page`` that are NOT part of it, keyed by GOWA msg_id.
 

@@ -62,6 +62,19 @@ th.rt-drop-after { box-shadow: inset -3px 0 0 rgb(var(--wa-teal)); }
 .rt-menu-foot { border-top: 1px solid rgb(var(--table-line)); margin-top: 6px; padding: 8px 12px 4px; text-align: right; }
 
 .intent-table-controls { display: flex; gap: 10px; flex-wrap: wrap; }
+/* Shared WhatsApp messages: inherit the bubble's theme, keep the action a full row. */
+.wa-shared-card-list { display: grid; gap: 7px; white-space: normal; }
+.wa-shared-card { width: 290px; max-width: 100%; overflow: hidden; border: 1px solid rgb(var(--wa-secondary) / .22); border-radius: 6px; white-space: normal; }
+.wa-shared-contact-info { display: flex; align-items: center; gap: 12px; padding: 14px 12px; }
+.wa-shared-contact-avatar { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 46px; height: 46px; border-radius: 50%; color: rgb(var(--wa-secondary)); background: rgb(var(--wa-secondary) / .13); }
+.wa-shared-title { color: rgb(var(--wa-text)); font-size: 14px; font-weight: 600; line-height: 20px; overflow-wrap: anywhere; }
+.wa-shared-subtitle { color: rgb(var(--wa-secondary)); font-size: 12px; line-height: 18px; margin-top: 2px; overflow-wrap: anywhere; }
+.wa-shared-action { display: block; width: 100%; border-top: 1px solid rgb(var(--wa-secondary) / .22); padding: 10px 12px; text-align: center; color: rgb(var(--wa-teal)); font-size: 14px; font-weight: 600; line-height: 20px; text-decoration: none; }
+.wa-shared-action:hover { background: rgb(var(--wa-secondary) / .08); }
+.wa-shared-action:focus-visible { outline: 2px solid rgb(var(--wa-teal)); outline-offset: -3px; }
+.wa-shared-map { display: block; width: 100%; height: 170px; border: 0; background: rgb(var(--wa-bg)); }
+.wa-shared-location-info { padding: 10px 12px; }
+
 .intent-table-search { display: flex; align-items: center; gap: 9px; padding: 8px 11px; border: 1px solid rgb(var(--wa-secondary) / .3); border-radius: 8px; background: rgb(var(--wa-bg)); color: rgb(var(--wa-secondary)); }
 .intent-table-search input { width: 190px; background: transparent; color: rgb(var(--wa-text)); outline: none; font-size: 13px; }
 .intent-table-search:focus-within { outline: 2px solid rgb(var(--wa-teal)); outline-offset: 1px; }

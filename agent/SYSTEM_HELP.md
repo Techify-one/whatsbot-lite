@@ -24,6 +24,10 @@ Abra o [Whatsbot-lite]({{base_url}}/) pelo endereço HTTPS da sua instalação n
 
 ## Conversas e painel principal
 
+### Filtrar conversas não lidas
+
+Na [tela inicial de conversas]({{base_url}}/), clique no ícone de balão com um ponto, à direita do campo de pesquisa, para **mostrar só conversas não lidas**. Ao passar o mouse, aparece a dica do botão; quando ativo, ele fica destacado. O filtro inclui os indicadores de mensagens não lidas de clientes, da IA e de menções em grupos, e pode ser combinado com a pesquisa ou com a lista de arquivadas. A lista acompanha as mudanças de leitura: ao ler uma conversa, ela deixa de aparecer no filtro, mas a conversa aberta continua disponível. Clique novamente no ícone para mostrar todas. O filtro não apaga mensagens nem altera o histórico da conversa.
+
 ### Conversas do WhatsApp
 
 Esta tela mostra as conversas, mensagens, contatos e o estado da conexão com o WhatsApp. É nela que a pessoa acompanha e responde os atendimentos.
@@ -31,6 +35,12 @@ Esta tela mostra as conversas, mensagens, contatos e o estado da conexão com o 
 O horário continua visível nas mensagens com mídia, sem precisar abrir o arquivo. Em fotos e figurinhas sem legenda, ele aparece sobre a imagem, no canto inferior direito; em áudios sem legenda, fica junto do reprodutor. Nas mensagens que você enviou, os indicadores de envio e leitura aparecem junto do horário. Não é preciso ativar nenhuma opção.
 
 [Abrir conversas]({{base_url}}/)
+
+### Contatos e localizações compartilhados
+
+Nas [conversas do WhatsApp]({{base_url}}/), os contatos compartilhados aparecem em cartões com nome e telefone, em vez de um texto entre colchetes. Clique em **Conversar** para abrir o atendimento desse número. Se ele ainda não estiver cadastrado, aparece o mesmo aviso de segurança usado ao iniciar uma conversa nova; compartilhar um contato não cria um atendimento automaticamente. Números de outros países usam **Abrir no WhatsApp**. Quando a mensagem não traz telefone, o cartão informa isso e não oferece um botão de conversa. Cartões antigos que guardaram apenas os nomes de vários contatos continuam sem os telefones.
+
+As localizações aparecem com um mapa, um marcador e o botão **Abrir no Google Maps**. O mapa usa o OpenStreetMap e precisa de conexão com esse serviço; mesmo se ele não carregar, o botão continua disponível. Quando há nome ou endereço do local, essas informações aparecem abaixo do mapa. Em **Localização ao vivo**, o painel mostra apenas a última posição recebida, sem acompanhar o deslocamento em tempo real. Mensagens antigas que não chegaram a ser recebidas pelo painel não são recuperadas automaticamente: peça para compartilhar a localização novamente.
 
 ### Selecionar todas as conversas de uma busca
 
@@ -47,7 +57,8 @@ Quando o WhatsBot está instalado na tela inicial do celular (como aplicativo), 
 Ao abrir uma conversa, o WhatsBot-Lite mostra primeiro as mensagens mais recentes, para que ela abra rápido mesmo quando o histórico tem milhares de mensagens. Nada é apagado: o histórico completo continua guardado.
 
 - Para ver mensagens mais antigas, role a conversa para cima. O botão **Carregar mensagens anteriores** no topo faz o mesmo e mais mensagens aparecem sem você perder o lugar onde estava.
-- A busca da lista de conversas procura em todo o histórico, inclusive nas mensagens que ainda não apareceram na tela. Clique no resultado e a conversa abre direto na mensagem encontrada.
+- Na [lista de conversas]({{base_url}}/), digite no campo de pesquisa para buscar sem diferenciar maiúsculas e acentos. Primeiro aparecem os **Contatos** encontrados pelo nome, nome do grupo, telefone ou tag. Abaixo, uma divisória com o título **Mensagens nas conversas** mostra os demais contatos que têm o texto pesquisado em alguma mensagem, com um trecho do resultado. Um contato não se repete nos dois grupos. Dentro de cada grupo, as conversas fixadas continuam primeiro, seguidas pelas mais recentes. A busca cobre todo o histórico, inclusive mensagens que ainda não apareceram na tela; ao clicar em um resultado do grupo de mensagens, a conversa abre direto na mensagem encontrada. Também funciona na lista de arquivadas e junto do filtro de não lidas.
+- Dentro de um contato ou grupo aberto, clique na **lupinha** no cabeçalho, perto da engrenagem, para **Pesquisar nesta conversa**. A barra de pesquisa da lista lateral passa a buscar somente no histórico completo daquela conversa; o nome e a foto abaixo do campo indicam o contato pesquisado. Não abre uma caixa flutuante nem ocupa uma linha extra na conversa. Digite uma palavra ou frase, sem precisar se preocupar com maiúsculas e acentos, para encontrar também textos de transcrições e descrições. Os resultados substituem a lista de contatos e mostram trecho e data, dos mais recentes para os mais antigos. Clique em um resultado para ir à mensagem destacada e use **Mostrar mais** para ver outras ocorrências. No computador, os resultados ficam ao lado da conversa. No celular, tocar no resultado ou na seta de voltar mostra a conversa; tocar novamente na lupinha reabre a mesma pesquisa. No app instalado, o botão de voltar do celular também retorna da pesquisa à conversa. O **×** ao lado do contato pesquisado volta à busca geral e recupera o texto e os filtros que você usava antes.
 - Se uma mensagem responde a outra bem antiga, clique na citação e a conversa vai até a mensagem original.
 - Depois de saltar para uma mensagem antiga, aparece o botão **Ir para as mensagens mais recentes**. Ao enviar uma mensagem, a conversa volta sozinha ao final.
 - Áudios e fotos de perfil só são baixados quando chegam perto da tela, então uma conversa longa não baixa tudo de uma vez.
@@ -164,6 +175,16 @@ Em **Painel → Agente → Comportamento**, ative ou desative **Dividir resposta
 [Abrir divisão das respostas]({{base_url}}/painel?aba=agente#split-messages)
 
 ## Áudios, imagens e documentos
+
+### Baixar um documento na conversa
+
+Em [Conversas]({{base_url}}/contacts), abra a conversa e clique no nome do documento para baixá-lo com o nome original enviado, em vez do código interno do arquivo. Isso também vale para documentos antigos quando o nome ficou registrado na mensagem. Se o documento aparecer como não baixado, use primeiro **Baixar** no balão para recuperá-lo do WhatsApp; a recuperação depende de ele ainda estar disponível. Quando o WhatsApp não informou um nome, é usado o nome disponível do arquivo.
+
+### Enviar vários arquivos de uma vez
+
+Em [Conversas]({{base_url}}/contacts), abra a conversa e clique no clipe. Em **Documento** (qualquer tipo de arquivo, como áudio, vídeo, PDF ou planilha) ou em **Imagem**, você pode escolher quantos arquivos quiser de uma vez. Também dá para **arrastar os arquivos do computador e soltá-los sobre a conversa**: eles são anexados do mesmo jeito.
+
+Antes de enviar, os arquivos aparecem numa lista. Use o **×** para tirar um deles, o **+** para adicionar mais e **Cancelar** para desistir. A legenda, se você escrever uma, vai só no primeiro arquivo. Ao clicar em **Enviar**, eles saem um após o outro. Se algum falhar, ele volta para a lista para você tentar de novo, sem reenviar os que já foram. Arrastar não funciona enquanto você grava um áudio ou em grupos em que você não pode enviar mensagens. Arquivos soltos que são fotos seguem como imagem; os demais seguem como documento.
 
 ### Parar ou configurar a leitura de documentos
 

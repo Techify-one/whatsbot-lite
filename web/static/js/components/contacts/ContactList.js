@@ -61,8 +61,8 @@ function highlightParts(text, query) {
 
 // ── Contact List (WhatsApp Web sidebar) ──────────────────────────
 
-export function ContactList({ contacts, loading, search, onSearchChange, selected, onSelect, onContextMenu, typingState, showArchived, onToggleArchived, globalTags, onStartConversation, checkingPhone, checkPhoneError, wsConnected, autoReply, intentDetection, onToggleAutoReply,
-  selectionMode, selectedPhones, onEnterSelection, onExitSelection, onToggleSelect, onSelectAll, onClearSelection, onBulkAI, onBulkArchive, onBulkTag, onBulkRemoveAllTags, onBulkPin, onBulkMarkRead, onBulkMarkUnread, onCreateTag }) {
+export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, search, onSearchChange, selected, onSelect, onContextMenu, typingState, showArchived, onToggleArchived, globalTags, onStartConversation, checkingPhone, checkPhoneError, wsConnected, autoReply, intentDetection, onToggleAutoReply,
+  selectionMode, selectedPhones, onEnterSelection, onExitSelection, onToggleSelect, onSelectAll, onClearSelection, onBulkAI, onBulkArchive, onBulkTag, onBulkRemoveAllTags, onBulkPin, onBulkMarkRead, onBulkMarkUnread, onCreateTag, conversationSearch = null, searchContact = null, onSearchResult = null, onSearchBack = null }) {
   const headerBg = wsConnected === false ? 'bg-[#6b2c2c]' : showArchived ? 'bg-[#2a3942]' : 'bg-wa-teal';
   const selCount = (selectedPhones || []).length;
   const selectedSet = new Set(selectedPhones || []);
@@ -78,6 +78,14 @@ export function ContactList({ contacts, loading, search, onSearchChange, selecte
   const [bulkMenuOpen, setBulkMenuOpen] = useState(false);
   const [bulkTagsOpen, setBulkTagsOpen] = useState(false);
   const menuRef = useRef(null);
+  const searchInput = useRef(null);
+  const scopeName = searchContact?.is_group
+    ? (searchContact.group_name || conversationSearch?.phone)
+    : (searchContact?.info?.name || searchContact?.name || conversationSearch?.phone || '').replace(/^~/, '');
+  const scopeAvatar = avatarUrl(conversationSearch?.phone, searchContact?.avatar_v);
+  useEffect(() => {
+    if (conversationSearch?.visible) searchInput.current?.focus();
+  }, [conversationSearch?.focusNonce]);
 
   function closeMenus() {
     setHeaderMenuOpen(false);
@@ -99,7 +107,12 @@ export function ContactList({ contacts, loading, search, onSearchChange, selecte
 
   return html`
     <div class="flex flex-col h-full bg-wa-bg">
-      ${selectionMode ? html`
+      ${conversationSearch ? html`
+        <div class="h-[59px] flex items-center gap-3 px-4 bg-wa-panel border-b border-wa-border shrink-0">
+          <button type="button" onClick=${onSearchBack} aria-label="Voltar à conversa" class="lg:hidden text-wa-icon rounded p-2 focus:ring-2 focus:ring-wa-teal">←</button>
+          <span class="text-wa-text text-[16px]">Pesquisar mensagens</span>
+        </div>
+      ` : selectionMode ? html`
       <!-- Selection header -->
       <div class="h-[59px] flex items-center justify-between px-4 bg-[#2a3942] shrink-0">
         <div class="flex items-center gap-3 min-w-0">
@@ -278,22 +291,69 @@ export function ContactList({ contacts, loading, search, onSearchChange, selecte
         <div class="flex items-center bg-wa-panel rounded-lg h-[35px] px-[8px] gap-[20px]">
           <${SearchIcon} />
           <input
+            ref=${searchInput}
             type="text"
-            placeholder="Pesquisar ou começar uma nova conversa"
+            aria-label=${conversationSearch ? 'Pesquisar nesta conversa' : 'Pesquisar contatos e conversas'}
+            placeholder=${conversationSearch ? 'Pesquisar nesta conversa' : 'Pesquisar ou começar uma nova conversa'}
             value=${search}
             onInput=${(e) => onSearchChange(e.target.value)}
-            class="bg-transparent border-none outline-none text-wa-text text-[14px] w-full placeholder-wa-secondary"
+            class="bg-transparent border-none outline-none text-wa-text text-[14px] w-full min-w-0 placeholder-wa-secondary"
           />
+          ${!conversationSearch && html`<button
+            type="button"
+            onClick=${onToggleUnread}
+            title=${unreadOnly ? 'Mostrar todas as conversas' : 'Mostrar só conversas não lidas'}
+            aria-label="Filtrar conversas não lidas"
+            aria-pressed=${!!unreadOnly}
+            class=${`w-[34px] h-[34px] shrink-0 rounded-full flex items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wa-teal ${unreadOnly ? 'bg-wa-teal text-white' : 'text-wa-secondary hover:bg-wa-hover'}`}
+          >
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M20 12v6a2 2 0 0 1-2 2H6l-4 2V6a2 2 0 0 1 2-2h9" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M7 10h6M7 15h9" stroke-linecap="round"/>
+              <circle cx="19" cy="5" r="3" fill="currentColor" stroke="none"/>
+            </svg>
+          </button>`}
         </div>
       </div>
 
-      <!-- Contact rows -->
-      <div class="flex-1 overflow-y-auto wa-scrollbar bg-wa-bg">
-        ${loading && contacts.length === 0
+      ${conversationSearch && html`
+        <div class="px-4 py-2 border-b border-wa-border bg-wa-panel">
+          <div class="text-[12px] text-wa-secondary mb-2">Pesquisar mensagens em</div>
+          <div class="flex items-center gap-2">
+            <span class="flex-1 min-w-0 truncate text-[14px] text-wa-text">${scopeName}</span>
+            <button type="button" onClick=${conversationSearch.exit} aria-label="Voltar à busca em todas as conversas" title="Buscar em todas as conversas"
+              class="text-wa-secondary hover:text-wa-text rounded px-2 py-1 text-[18px] focus:ring-2 focus:ring-wa-teal">×</button>
+          </div>
+        </div>
+      `}
+      <!-- Contact rows or message matches: both use the existing sidebar. -->
+      <div class="flex-1 min-h-0 overflow-y-auto wa-scrollbar bg-wa-bg">
+        ${conversationSearch ? html`
+          <div role="status" class="px-4 py-3 text-[13px] text-wa-secondary">
+            ${!search.trim() ? 'Digite para pesquisar nesta conversa.'
+              : conversationSearch.loading ? 'Pesquisando...'
+              : conversationSearch.error ? ''
+              : conversationSearch.page.results.length ? `${conversationSearch.page.results.length} mensagens encontradas${conversationSearch.page.has_more ? ' (há mais resultados)' : ''}`
+              : 'Nenhuma mensagem encontrada.'}
+          </div>
+          ${conversationSearch.page.results.map(result => html`
+            <button key=${result.id} type="button" onClick=${() => onSearchResult(result.id)}
+              class="block w-full text-left px-4 py-3 border-b border-wa-border hover:bg-wa-hover focus:outline-none focus:ring-2 focus:ring-inset focus:ring-wa-teal">
+              <div class="text-[11px] text-wa-secondary mb-[2px]">${new Date(result.ts * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+              <div class="text-[14px] text-wa-text line-clamp-2 break-words">${highlightParts(result.snippet, search.trim()).map(part =>
+                part.hit ? html`<span class="text-wa-teal font-semibold">${part.s}</span>` : part.s)}</div>
+            </button>
+          `)}
+          ${conversationSearch.error && html`<div role="alert" class="px-4 py-3 text-[13px] text-wa-secondary">
+            ${conversationSearch.error} <button type="button" onClick=${conversationSearch.loadMore} class="text-wa-teal underline">Tentar de novo</button>
+          </div>`}
+          ${conversationSearch.page.has_more && !conversationSearch.error && html`<button type="button" onClick=${conversationSearch.loadMore} disabled=${conversationSearch.loading}
+            class="w-full px-4 py-3 text-[13px] text-wa-teal disabled:opacity-50 focus:ring-2 focus:ring-wa-teal">Mostrar mais</button>`}
+        ` : loading && contacts.length === 0
           ? html`<div class="text-center text-wa-secondary py-8 animate-pulse-slow text-[14px]">Carregando...</div>`
           : contacts.length === 0
             ? html`<div class="text-center py-8 px-4">
-                <div class="text-wa-secondary text-[14px]">Nenhum contato encontrado</div>
+                <div class="text-wa-secondary text-[14px]">${unreadOnly ? 'Nenhuma conversa não lida encontrada. Clique no filtro para mostrar todas.' : 'Nenhum contato encontrado'}</div>
                 ${search && looksLikePhone(search) ? html`
                   <div class="mt-4">
                     ${checkingPhone
@@ -316,7 +376,12 @@ export function ContactList({ contacts, loading, search, onSearchChange, selecte
                   </div>
                 ` : null}
               </div>`
-            : contacts.map(c => html`
+            : contacts.map((c, index) => html`
+                ${search && (index === 0 || c.search_match !== contacts[index - 1].search_match) ? html`
+                  <div key=${`search-group-${c.search_match}`} role="heading" aria-level="3" class="border-t border-wa-border bg-wa-bg text-wa-secondary text-[12px] font-semibold px-4 py-2">
+                    ${c.search_match === 'message' ? 'Mensagens nas conversas' : 'Contatos'}
+                  </div>
+                ` : null}
                 <div
                   key=${c.phone}
                   onClick=${() => selectionMode ? onToggleSelect(c.phone) : onSelect(c.phone, c.match_msg_id)}

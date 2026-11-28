@@ -4,6 +4,7 @@ import htm from 'htm';
 import { getContacts, getContact, getContactMessages, markAsRead, markAsUnread, toggleContactAI, getTags, deleteContact, archiveContact, pinContact, checkPhone, lookupContactByPhone, updateContactTags, createTag } from '../../services/api.js';
 import { ContactList } from './ContactList.js';
 import { ContactDetail } from './ContactDetail.js';
+import { useConversationSearch } from './ConversationSearch.js';
 import { ContactInfoPanel } from './ContactInfoPanel.js';
 import { ContextMenu } from './ContextMenu.js';
 import { StartChatWarningModal } from './StartChatWarningModal.js';
@@ -11,6 +12,7 @@ import { formatPhoneDisplay } from './utils.js';
 import { sameMessage, findDuplicateIndex } from '../../services/messages.js';
 import { applyContactListEvent } from '../../services/contactListEvents.js';
 import nav from '../../utils/navigation.js';
+import { filterUnreadContacts } from '../../utils/unreadContacts.js';
 
 // Back to the contact list. Installed app: jump down the history stack (like the system
 // back button) instead of pushing a new "/" entry; the web version keeps the push.
@@ -40,7 +42,16 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  useEffect(() => { setSelectedPhones([]); }, [unreadOnly]);
   const [selected, setSelected] = useState(null);
+  const conversationSearch = useConversationSearch(selected);
+  const searchScopeActive = !!selected && conversationSearch.phone === selected;
+  const searchPanelVisible = !!selected && conversationSearch.visible;
+  const searchPanelRef = useRef(false);
+  searchPanelRef.current = searchPanelVisible;
+  const hideSearchRef = useRef(null);
+  hideSearchRef.current = conversationSearch.hide;
   const [scrollToMsg, setScrollToMsg] = useState(null);  // DB id of a message to focus on open (search hit)
   const [contactData, setContactData] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
@@ -89,6 +100,19 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     if (showInfoPanel) nav.pushOverlay('info');
     else nav.popOverlay('info');
   }, [showInfoPanel]);
+  useEffect(() => {
+    if (searchPanelVisible && window.matchMedia('(max-width: 1023px)').matches) nav.pushOverlay('message-search');
+    else nav.popOverlay('message-search');
+  }, [searchPanelVisible]);
+  useEffect(() => {
+    const onSearchBack = () => {
+      if (searchPanelRef.current && !nav.hasOverlay('message-search') && nav.isStandalone()) {
+        hideSearchRef.current?.();
+      }
+    };
+    window.addEventListener('popstate', onSearchBack);
+    return () => window.removeEventListener('popstate', onSearchBack);
+  }, []);
   // Installed app: the phone's back button, from a conversation to "/", closes the conversation.
   useEffect(() => {
     const onBack = (e) => {
@@ -188,9 +212,11 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     }
   }, []);
 
-  // Re-sort like the backend: pinned first, then by last message time desc.
+  // Keep search groups first, then pinned/recency ordering within each group.
   const sortContacts = useCallback((list) => {
     return [...list].sort((a, b) => {
+      const groupOrder = Number(a.search_match === 'message') - Number(b.search_match === 'message');
+      if (groupOrder) return groupOrder;
       const ap = a.is_pinned ? 1 : 0;
       const bp = b.is_pinned ? 1 : 0;
       if (ap !== bp) return bp - ap;
@@ -219,8 +245,8 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const selectAllContacts = useCallback(() => {
     if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     // getContacts returns the complete filtered result, not a viewport/page.
-    setSelectedPhones([...new Set(contactsRef.current.map(c => c.phone))]);
-  }, []);
+    setSelectedPhones([...new Set(filterUnreadContacts(contactsRef.current, unreadOnly).map(c => c.phone))]);
+  }, [unreadOnly]);
   const clearSelection = useCallback(() => { setSelectedPhones([]); setSelectionMode(false); }, []);
 
   const handleBulkAI = useCallback(async (enabled) => {
@@ -1132,12 +1158,21 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   return html`
     <div class="flex flex-col lg:flex-row h-full">
       <!-- Sidebar -->
-      <div class="shrink-0 border-r border-wa-border transition-all duration-300 overflow-hidden ${sidebarHidden ? 'lg:w-0 lg:border-r-0' : 'lg:w-[400px]'} ${selected ? 'hidden lg:flex lg:flex-col' : 'flex flex-col w-full'}">
+      <div class="shrink-0 border-r border-wa-border transition-all duration-300 overflow-hidden ${sidebarHidden ? 'lg:w-0 lg:border-r-0' : 'lg:w-[400px]'} ${selected && !searchPanelVisible ? 'hidden lg:flex lg:flex-col' : 'flex flex-col w-full'}">
         <${ContactList}
-          contacts=${contacts}
+          contacts=${filterUnreadContacts(contacts, unreadOnly)}
+          unreadOnly=${unreadOnly}
+          onToggleUnread=${() => setUnreadOnly(value => !value)}
           loading=${loading}
-          search=${search}
-          onSearchChange=${handleSearchChange}
+          search=${searchScopeActive ? conversationSearch.query : search}
+          onSearchChange=${searchScopeActive ? conversationSearch.changeQuery : handleSearchChange}
+          conversationSearch=${searchScopeActive ? conversationSearch : null}
+          searchContact=${searchScopeActive ? contactData : null}
+          onSearchResult=${messageId => {
+            conversationSearch.hide();
+            requestAnimationFrame(() => jumpToMessage(messageId));
+          }}
+          onSearchBack=${conversationSearch.hide}
           selected=${selected}
           onSelect=${selectContact}
           onContextMenu=${setCtxMenu}
@@ -1177,7 +1212,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
         <span class="text-wa-secondary text-[11px] select-none">${sidebarHidden ? '›' : '‹'}</span>
       </button>
       <!-- Chat panel -->
-      <div class="flex-1 min-w-0 min-h-0 ${!selected ? 'hidden lg:flex' : 'flex'} relative">
+      <div class="flex-1 min-w-0 min-h-0 ${!selected || searchPanelVisible ? 'hidden lg:flex' : 'flex'} relative">
         <div class="w-full h-full flex flex-col">
           ${loadingDetail
             ? html`<div class="flex items-center justify-center h-full bg-wa-panel text-wa-secondary animate-pulse-slow text-[14px]">Carregando...</div>`
@@ -1199,6 +1234,13 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
                 loadingNewer=${loadingNewer}
                 onLoadOlder=${loadOlder}
                 onLoadNewer=${loadNewer}
+                onSearchConversation=${() => {
+                  setSidebarHidden(false);
+                  setSelectionMode(false);
+                  setSelectedPhones([]);
+                  setShowInfoPanel(false);
+                  conversationSearch.open();
+                }}
                 onJumpToMessage=${jumpToMessage}
                 onJumpToLatest=${jumpToLatest}
               />`

@@ -352,6 +352,23 @@ def register_routes(app, deps):
             return _err("Mensagem não encontrada.", status=404)
         return _ok(payload)
 
+    @app.get("/api/contacts/{phone}/messages/search")
+    async def search_contact_messages(phone: str, q: str = "", before: int | None = None,
+                                      limit: int = 20):
+        """Read-only search, independent of the currently loaded message window."""
+        def _search():
+            contact = contact_repo.get_by_phone(phone)
+            if contact is None:
+                return None
+            return message_repo.search(contact["id"], q, limit, before=before)
+
+        page = await asyncio.to_thread(_search)
+        if page is None:
+            return _err("Contato não encontrado.", status=404)
+        if not page.pop("found"):
+            return _err("Mensagem não encontrada.", status=404)
+        return _ok(page)
+
     @app.delete("/api/contacts/{phone}")
     async def delete_contact(phone: str):
         """Permanently delete a contact and all associated data."""

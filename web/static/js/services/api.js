@@ -39,6 +39,12 @@ async function request(method, path, body, signal) {
   return res.json();
 }
 
+export async function searchConversationMessages(phone, query, before = null, signal) {
+  const params = new URLSearchParams({ q: query, limit: '20' });
+  if (before != null) params.set('before', String(before));
+  return request('GET', `/api/contacts/${encodeURIComponent(phone)}/messages/search?${params}`, undefined, signal);
+}
+
 export async function getConfig() {
   return request('GET', '/api/config');
 }

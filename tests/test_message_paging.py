@@ -220,6 +220,38 @@ r = client.get("/api/contacts/5599000000000/messages")
 check("messages endpoint: unknown contact -> 404 and no contact created",
       r.status_code == 404 and contact_repo.get_by_phone("5599000000000") is None)
 
+print("\n-- conversation message search")
+search_contact = contact_repo.get_or_create("5511999990199")
+scid = search_contact["id"]
+contact_repo.update(scid, name="Orçamento", unread_count=3)
+old_match = message_repo.add(scid, "user", "Orçamento antigo", ts=base)
+for i in range(505):
+    message_repo.add(scid, "user", "sem correspondência", ts=base + i + 1)
+new_match = message_repo.add(scid, "assistant", "ORÇAMENTO novo", ts=base + 1000)
+tie_match = message_repo.add(scid, "private_note", "orçamento nota", ts=base + 1000)
+for role in ("tool_call", "system_notice"):
+    message_repo.add(scid, role, "orçamento interno", ts=base + 2000)
+message_repo.add(other["id"], "user", "orçamento externo", ts=base + 3000)
+expected = [tie_match["id"], new_match["id"], old_match["id"]]
+r = client.get(f"/api/contacts/{search_contact['phone']}/messages/search", params={"q": "ORCAMENTO", "limit": 2})
+d = r.json()["data"]
+check("search returns multiple matches, folded and newest first", [m["id"] for m in d["results"]] == expected[:2])
+check("search preserves snippet accents", "orçamento" in d["results"][0]["snippet"])
+check("search reports next cursor", d["has_more"] and d["next_before"] == new_match["id"])
+r = client.get(f"/api/contacts/{search_contact['phone']}/messages/search", params={"q": "orcamento", "limit": 2, "before": d["next_before"]})
+d = r.json()["data"]
+check("search scans beyond 500 nonmatching messages", [m["id"] for m in d["results"]] == expected[2:] and not d["has_more"])
+check("search does not mark read", contact_repo.get_by_phone(search_contact["phone"])["unread_count"] == 3)
+for cursor in (foreign["id"], 99999999):
+    r = client.get(f"/api/contacts/{search_contact['phone']}/messages/search", params={"q": "orcamento", "before": cursor})
+    check(f"search rejects invalid/foreign cursor {cursor}", r.status_code == 404)
+r = client.get(f"/api/contacts/{search_contact['phone']}/messages/search", params={"q": "  "})
+check("empty search returns no matches", r.json()["data"]["results"] == [])
+r = client.get(f"/api/contacts/{search_contact['phone']}/messages/search", params={"q": "sem", "limit": 999})
+check("search limit is capped at 50", len(r.json()["data"]["results"]) == 50)
+r = client.get("/api/contacts/5599000000000/messages/search", params={"q": "texto"})
+check("search unknown contact does not create it", r.status_code == 404 and contact_repo.get_by_phone("5599000000000") is None)
+
 print("\n-- group permission check")
 import asyncio  # noqa: E402
 import httpx  # noqa: E402

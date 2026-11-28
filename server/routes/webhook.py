@@ -4,6 +4,7 @@ import hashlib
 import asyncio
 import json
 import logging
+import math
 import random
 import re
 import time
@@ -48,6 +49,57 @@ def _media_name(media_type: str | None, extras: dict | None) -> str | None:
     if media_type != "document":
         return None
     return file_manager.clean_name((extras or {}).get("file_name")) or None
+
+
+def _first_field(data: dict, *keys: str) -> object | None:
+    """Resolve aliases without treating valid zero/False values as missing."""
+    return next((data[k] for k in keys if data.get(k) is not None
+                 and data[k] != ""), None)
+
+
+def _shared_contact(raw: object) -> dict | None:
+    """Normalize GOWA contact fields, including older vCard-only payloads."""
+    if isinstance(raw, str):
+        raw = {"vcard": raw}
+    if not isinstance(raw, dict):
+        return None
+
+    def clean(value: object) -> str:
+        return " ".join(value.split()) if isinstance(value, str) else ""
+
+    name = clean(_first_field(raw, "displayName", "display_name", "name"))
+    phone = clean(_first_field(raw, "phone_number", "phoneNumber", "phone"))
+    vcard = _first_field(raw, "vcard", "vCard")
+    phones = [phone] if phone else []
+    card_name = ""
+    if isinstance(vcard, str):
+        # vCard lines can be folded with a leading space/tab, and TEL may
+        # carry parameters (TYPE, waid) or the vCard 4 tel: URI prefix.
+        unfolded = re.sub(r"\r?\n[ \t]", "", vcard)
+        for line in unfolded.splitlines():
+            key, sep, value = line.partition(":")
+            if not sep:
+                continue
+            field = key.split(";", 1)[0].rsplit(".", 1)[-1].upper()
+            value = re.sub(r"\\([nN,;\\])", lambda m: " " if m[1].lower() == "n" else m[1], value)
+            if field == "FN":
+                card_name = clean(value)
+            elif field == "N" and not card_name:
+                card_name = clean(" ".join(reversed(value.split(";")[:2])))
+            elif field == "TEL":
+                number = clean(re.sub(r"^tel:", "", value, flags=re.IGNORECASE))
+                # Some WhatsApp cards only expose the normalized waid parameter.
+                if not number:
+                    match = re.search(r"(?:^|;)waid=(\d+)(?:;|$)", key, re.IGNORECASE)
+                    number = match[1] if match else ""
+                if number and not any(re.sub(r"\D", "", p) == re.sub(r"\D", "", number)
+                                      for p in phones):
+                    phones.append(number)
+    name = name or card_name
+    if not name and not phones:
+        return None
+    return {"name": name, "phone": phones[0] if phones else "",
+            **({"phones": phones} if len(phones) > 1 else {})}
 
 
 def _extract_media(data: dict, *, is_from_me: bool, existing_text: str) -> dict:
@@ -202,42 +254,49 @@ def _extract_media(data: dict, *, is_from_me: bool, existing_text: str) -> dict:
                     }.items() if v is not None
                 } or None
 
-    # — location ——————————————————————————————————————————
-    if media_type is None:
-        loc = data.get("location")
-        if isinstance(loc, dict):
-            lat = loc.get("latitude") or loc.get("lat")
-            lng = loc.get("longitude") or loc.get("lng")
-            if lat is not None and lng is not None:
-                name = (loc.get("name") or "").strip()
-                address = (loc.get("address") or "").strip()
-                media_type = "location"
-                media_path = f"geo:{lat},{lng}"
-                if not text:
-                    if name:
-                        text = f"[Localização: {name}]"
-                    elif address:
-                        text = f"[Localização: {address}]"
-                    else:
-                        text = f"[Localização: {lat},{lng}]"
-                extras = {
-                    "lat": lat, "lng": lng,
-                    **({"name": name} if name else {}),
-                    **({"address": address} if address else {}),
-                }
-
-    # — live_location —————————————————————————————————————
-    if media_type is None:
-        live = data.get("live_location")
-        if isinstance(live, dict):
-            lat = live.get("latitude") or live.get("lat")
-            lng = live.get("longitude") or live.get("lng")
-            if lat is not None and lng is not None:
-                media_type = "live_location"
-                media_path = f"geo:{lat},{lng}"
-                if not text:
-                    text = "[Localização ao vivo]"
-                extras = {"lat": lat, "lng": lng}
+    # GOWA forwards the raw waE2E location proto, whose JSON fields are
+    # degreesLatitude/degreesLongitude, not latitude/longitude. Both received
+    # messages and phone echoes use this shape. Keep legacy aliases too.
+    for kind, aliases in (
+        ("location", ("location", "locationMessage", "location_message")),
+        ("live_location", ("live_location", "liveLocation", "liveLocationMessage",
+                           "live_location_message")),
+    ):
+        if media_type is not None:
+            break
+        loc = _first_field(data, *aliases)
+        if not isinstance(loc, dict):
+            continue
+        lat = _first_field(loc, "degreesLatitude", "degrees_latitude", "latitude", "lat")
+        lng = _first_field(loc, "degreesLongitude", "degrees_longitude", "longitude", "lng", "lon")
+        try:
+            # Reject unusable coordinates without losing the message itself.
+            valid = (not isinstance(lat, bool) and not isinstance(lng, bool)
+                     and math.isfinite(float(lat)) and math.isfinite(float(lng))
+                     and -90 <= float(lat) <= 90 and -180 <= float(lng) <= 180)
+        except (TypeError, ValueError, OverflowError):
+            valid = False
+        name = loc.get("name") if isinstance(loc.get("name"), str) else ""
+        address = loc.get("address") if isinstance(loc.get("address"), str) else ""
+        name, address = name.strip(), address.strip()
+        media_type = kind
+        media_path = f"geo:{lat},{lng}" if valid else None
+        extras = {
+            **({"lat": lat, "lng": lng} if valid else {}),
+            **({"name": name} if name else {}),
+            **({"address": address} if address else {}),
+        } or None
+        label = name or address or (f"{lat},{lng}" if valid else "coordenadas indisponíveis")
+        marker = ("[Localização ao vivo]" if kind == "live_location"
+                  else f"[Localização: {label}]")
+        # There is no media_extras column: geo: persists coordinates; text
+        # persists the place/address alongside any supplied body/caption.
+        details = [marker]
+        if kind == "live_location" and name:
+            details.append(name)
+        if address and (name or kind == "live_location"):
+            details.append(address)
+        text = "\n".join(dict.fromkeys(([text] if text else []) + details))
 
     # — poll ——————————————————————————————————————————————
     if media_type is None:
@@ -307,36 +366,32 @@ def _extract_media(data: dict, *, is_from_me: bool, existing_text: str) -> dict:
             }
 
     # — contact / vCard (single or array) ——————————————————
-    if media_type is None and not text:
-        shared: list[tuple[str, str]] = []
-        single = data.get("contact")
-        if isinstance(single, dict):
-            n = (single.get("displayName") or single.get("display_name")
-                 or single.get("name") or "").strip()
-            ph = (single.get("phone_number") or single.get("phoneNumber") or "").strip()
-            shared.append((n, ph))
-        arr = data.get("contacts_array") or data.get("contactsArray")
-        if isinstance(arr, list):
-            for c in arr:
-                if not isinstance(c, dict):
-                    continue
-                n = (c.get("displayName") or c.get("display_name")
-                     or c.get("name") or "").strip()
-                ph = (c.get("phone_number") or c.get("phoneNumber") or "").strip()
-                shared.append((n, ph))
+    if media_type is None:
+        shared: list[dict] = []
+        single = _first_field(data, "contact", "contactMessage", "contact_message")
+        arr = _first_field(data, "contacts_array", "contactsArray", "contacts",
+                           "contactsArrayMessage", "contacts_array_message")
+        if isinstance(arr, dict):
+            arr = arr.get("contacts")
+        candidates = ([single] if single is not None else []) + (arr if isinstance(arr, list) else [])
+        for candidate in candidates:
+            normalized = _shared_contact(candidate)
+            if normalized and normalized not in shared:
+                shared.append(normalized)
         if shared:
             media_type = "contact" if len(shared) == 1 else "contacts"
-            if len(shared) == 1:
-                n, ph = shared[0]
-                label = n or ph or "sem nome"
-                suffix = f" ({ph})" if ph and n else ""
-                text = f"[Contato compartilhado: {label}{suffix}]"
-            else:
-                names = ", ".join(n or p or "?" for n, p in shared)
-                text = f"[Contatos compartilhados ({len(shared)}): {names}]"
-            extras = {"contacts": [
-                {"name": n, "phone": ph} for n, ph in shared
-            ]}
+            markers = []
+            for c in shared:
+                n, ph = c["name"], c["phone"]
+                # Keep each number in the persisted text, not only transient
+                # extras. One existing-format marker per number is backwards
+                # compatible and preserves all entries of contact arrays.
+                for number in c.get("phones", [ph]):
+                    label = n or number or "sem nome"
+                    suffix = f" ({number})" if number and n else ""
+                    markers.append(f"[Contato compartilhado: {label}{suffix}]")
+            text = "\n".join(dict.fromkeys(([text] if text else []) + markers))
+            extras = {"contacts": shared}
 
     return {
         "media_type": media_type,
