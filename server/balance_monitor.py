@@ -15,6 +15,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import math
+from urllib.parse import urlsplit
 from typing import Any
 
 import httpx
@@ -46,16 +48,44 @@ def set_runtime(ws_manager: Any, loop: asyncio.AbstractEventLoop, settings: Any)
     _settings = settings
 
 
-async def fetch_balance(api_key: str) -> dict | None:
-    """Fetch remaining credit. Returns ``{total_credits, total_usage, remaining}`` or ``None``."""
-    if not api_key:
+async def fetch_balance(api_key: str, *, access_token: str = "") -> dict | None:
+    """Use the account page's balance for Techify, or provider credits otherwise."""
+    if not api_key and not access_token:
         return None
     try:
         async with httpx.AsyncClient(timeout=10) as client:
+            if access_token:
+                # Derive only from the trusted provider base, never account_url
+                # (which includes a credential fragment and is user configuration).
+                base = urlsplit(LLM_API_BASE_URL)
+                if base.scheme != "https" or not base.netloc or base.username or base.password:
+                    return None
+                resp = await client.get(
+                    f"{base.scheme}://{base.netloc}/account/api/me",
+                    headers={"Authorization": f"Bearer {access_token}"},
+                )
+                resp.raise_for_status()
+                payload = resp.json()
+                data = payload.get("balance")
+                if payload.get("ok") is not True or payload.get("balance_error") or not isinstance(data, dict):
+                    return None
+                if any(data.get(key) is None for key in ("limit", "usage", "remaining")):
+                    return None
+                total, usage, remaining = (float(data[key]) for key in ("limit", "usage", "remaining"))
+                if not all(math.isfinite(value) for value in (total, usage, remaining)):
+                    return None
+                return {"total_credits": total, "total_usage": usage, "remaining": max(0.0, remaining)}
             resp = await client.get(
                 f"{LLM_API_BASE_URL}/credits",
                 headers={"Authorization": f"Bearer {api_key}"},
             )
+            # Techify exposes account endpoints outside the /v1 model API.
+            # Preserve custom/OpenRouter bases and fall back only for a missing route.
+            if resp.status_code == 404 and LLM_API_BASE_URL.endswith("/v1"):
+                resp = await client.get(
+                    f"{LLM_API_BASE_URL[:-3]}/credits",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                )
             resp.raise_for_status()
             payload = resp.json() or {}
             data = payload.get("data") or {}
@@ -90,9 +120,10 @@ async def _check_and_notify() -> None:
         if not _settings.get("low_balance_enabled", True):
             return
         api_key = _settings.get("openrouter_api_key", "")
-        if not api_key:
+        access_token = _settings.get("access_token", "")
+        if not api_key and not access_token:
             return
-        balance = await fetch_balance(api_key)
+        balance = await fetch_balance(api_key, access_token=access_token)
         _last_check_ts = now
         if balance is None:
             return

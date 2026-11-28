@@ -6,6 +6,7 @@ import { ModelSelect } from './ModelSelect.js';
 import { DatabaseSettings } from './DatabaseSettings.js';
 import { GowaSettings } from './GowaSettings.js';
 import { PortabilitySettings } from './portability/PortabilitySettings.js';
+import { IntentSettings } from './IntentSettings.js';
 
 import nav from '../utils/navigation.js';
 
@@ -36,6 +37,8 @@ const PANEL_TARGET_TABS = {
   'modelos-midia': 'models',
   'api-models': 'models',
   'api-key': 'models',
+  'intent-model': 'models',
+  intents: 'models',
   'improvement-model': 'models',
   model: 'models',
   'image-transcription': 'models',
@@ -144,6 +147,8 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
   const [improvementModel, setImprovementModel] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [autoReply, setAutoReply] = useState(true);
+  const [intentDetection, setIntentDetection] = useState(false);
+  const [intentClassifier, setIntentClassifier] = useState({});
   const [maxContext, setMaxContext] = useState(10);
   const [batchDelay, setBatchDelay] = useState(3);
   const [splitMessages, setSplitMessages] = useState(true);
@@ -213,6 +218,8 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
       setImprovementModel(config.improvement_model || '');
       setSystemPrompt(config.system_prompt || '');
       setAutoReply(config.auto_reply ?? true);
+      setIntentDetection(config.intent_detection_enabled ?? false);
+      setIntentClassifier(config.intent_classifier || {});
       setMaxContext(config.max_context_messages ?? 10);
       setBatchDelay(config.message_batch_delay ?? 3);
       setSplitMessages(config.split_messages ?? true);
@@ -383,6 +390,8 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
       improvement_model: improvementModel.trim(),
       system_prompt: systemPrompt,
       auto_reply: autoReply,
+      intent_detection_enabled: intentDetection,
+      intent_classifier: { ...intentClassifier, provider: 'techify_decisions' },
       max_context_messages: parseInt(maxContext, 10) || 10,
       message_batch_delay: isNaN(parseFloat(batchDelay)) ? 0 : parseFloat(batchDelay),
       split_messages: splitMessages,
@@ -753,6 +762,11 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
             </div>
           ` : null}
         </div>
+      <//>
+
+      <${Section} id="intent-model" active=${activeTab === 'models'}>
+        <div class="flex items-center justify-between gap-3"><h3 class="text-xs font-semibold text-wa-secondary uppercase tracking-wider">Ações por intenção</h3><a href="/intents" class="text-xs text-wa-teal hover:underline">Gerenciar intenções →</a></div>
+        <${IntentSettings} enabled=${intentDetection} classifier=${intentClassifier} onEnabledChange=${setIntentDetection} onClassifierChange=${setIntentClassifier} />
       <//>
 
       <!-- Section: Download automático de mídia -->

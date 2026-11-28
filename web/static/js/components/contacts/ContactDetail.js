@@ -11,7 +11,8 @@ import { MessageContextMenu, CopyIcon, TrashIcon, ReplyIcon, ImproveIcon, copyTo
 import { EmojiPicker } from './EmojiPicker.js';
 import { Slot } from '../../plugins/slots.js';
 import { SystemMessageCard } from './SystemMessageCard.js';
-import { cardStateKey, mediaCaptionOf, isAiContentLabel } from '../../services/messageView.js';
+import { IntentAiBadge } from './IntentAiBadge.js';
+import { CARD_VARIANTS, cardStateKey, mediaCaptionOf, isAiContentLabel } from '../../services/messageView.js';
 
 const html = htm.bind(h);
 
@@ -961,7 +962,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
         </div>
         <div class="flex-1 min-w-0 cursor-pointer" onClick=${onAvatarClick}>
           <div class="text-wa-text text-[16px] leading-tight truncate flex items-center gap-[6px]">
-            <span class="truncate">${displayName}</span>${isAutoName ? html`<span class="text-[10px] font-semibold text-blue-400 bg-blue-500/15 rounded px-[5px] py-[1px] shrink-0" title="Nome obtido do WhatsApp">WA</span>` : null}${contact && contact.tags && contact.tags.length > 0 ? contact.tags.map(tagName => {
+            <span class="truncate">${displayName}</span>${!sandbox && html`<${IntentAiBadge} contact=${contact} />`}${isAutoName ? html`<span class="text-[10px] font-semibold text-blue-400 bg-blue-500/15 rounded px-[5px] py-[1px] shrink-0" title="Nome obtido do WhatsApp">WA</span>` : null}${contact && contact.tags && contact.tags.length > 0 ? contact.tags.map(tagName => {
               const tagInfo = globalTags && globalTags[tagName];
               const color = tagInfo ? tagInfo.color : '#6b7280';
               return html`<span
@@ -1056,10 +1057,11 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
               }
 
               if (isSystemNotice) {
+                const isIntentNotice = /^(?:Intenção detectada:|IA temporária (?:ativada|desativada))/.test(m.content || '');
                 return [dateSeparator, html`
-                  <div key=${msgKey(m, i)} class="flex justify-center mt-[4px]">
-                    <div class="max-w-[75%] rounded-[7.5px] px-[10px] pt-[5px] pb-[6px] text-[12.5px] leading-[17px] whitespace-pre-wrap relative"
-                         style="background: #1b2e4e; color: #93c5fd; border: 1px solid #1e40af;">
+                  <div key=${msgKey(m, i)} data-mid=${m._id} class="flex justify-center mt-[4px]">
+                    <div class=${'max-w-[75%] rounded-[7.5px] px-[10px] pt-[5px] pb-[6px] text-[12.5px] leading-[17px] whitespace-pre-wrap relative' + (isIntentNotice ? '' : ' bg-wa-panel text-wa-text border border-wa-border')}
+                         style=${isIntentNotice ? CARD_VARIANTS.transcription.style : undefined}>
                       <span class="flex items-center gap-1 text-[10px] font-semibold mb-[2px] opacity-80">
                         <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
                         Mensagem do Sistema

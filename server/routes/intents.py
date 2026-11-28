@@ -2,7 +2,7 @@
 from typing import Any
 import asyncio
 from fastapi import Request
-from agent.intent_config import read_config, mode, get_api_key, get_legacy_api_key, set_api_key, validate_config
+from agent.intent_config import read_config, detection_enabled, get_api_key, get_legacy_api_key, set_api_key, validate_config, cancel_inactive_tasks
 from agent.intent_schema import validate_definition
 from db.repositories import intent_repo
 from server.helpers import _ok, _err
@@ -17,7 +17,10 @@ def register_routes(app: Any,deps: Any) -> None:
                  **getattr(handler,"intent_tool_metadata",{}).get(name,{"effect":"write","capability":""})}
                 for name,(_,pid) in handler._tool_executors.items() if pid]
 
-    def available() -> Any: return {t["name"] for t in tools() if t["available"]}
+    def validate(data: dict) -> dict:
+        registered=tools()
+        return validate_definition(data,{t['name'] for t in registered if t['available']},
+                                   tool_plugins={t['name']:t['plugin_id'] for t in registered})
 
     @app.get('/api/intents/settings')
     async def get_settings() -> Any:
@@ -34,30 +37,37 @@ def register_routes(app: Any,deps: Any) -> None:
         try:
             current=read_config(settings)
             data=validate_config({**current,**body})
-            selected=body.get('mode',mode(settings))
-            if selected not in {'disabled','assisted','automatic'}: raise ValueError('Modo inválido.')
+            if 'mode' in body:
+                raise ValueError('O seletor de modo foi removido. Use Ativar detecção de intenções nas Configurações.')
+            enabled=body.get('enabled',detection_enabled(settings))
+            if not isinstance(enabled,bool): raise ValueError('Detecção de intenções inválida.')
             techify=data['provider']=='techify_decisions'
             key=settings.get('openrouter_api_key','') if techify else (body.get('api_key') or get_legacy_api_key(settings))
             if techify and (body.get('api_key') or body.get('clear_api_key')):
                 raise ValueError('A credencial Techify é gerenciada nas Configurações do WhatsBot, não neste campo.')
             if not techify and body.get('clear_api_key'): key=''
-            if selected=='assisted':
+            if enabled:
                 if not key: raise ValueError('Configure a credencial Techify nas Configurações.' if techify else 'Configure a chave do classificador antes de ativar.')
-                if techify:
+                if techify and (not detection_enabled(settings) or current['provider']!=data['provider']
+                                or current['model']!=data['model']):
                     from agent.intent_catalog import require_model
                     await require_model(key, data['model'])
                 if not handler.api_key: raise ValueError('Configure o provedor de IA do executor nas configurações.')
-                if not settings.get('web_password_hash',''): raise ValueError('Defina uma senha de painel antes de ativar ações assistidas.')
             if body.get('api_key') or body.get('clear_api_key'): set_api_key(settings,key)
-            settings['intent_classifier']=data
-            settings['intent_mode']=selected
-            settings['auto_reply']=selected=='automatic'
+            settings['intent_classifier']={**settings.get('intent_classifier',{}),**data,'enabled':enabled}
             settings.save()
-            if selected!='assisted':
-                for task in intent_repo.list_tasks(10000):
-                    if task['active_slot']: intent_repo.transition(task['id'],[task['status']],'paused' if task['payload'].get('outcome_unknown') else 'cancelled')
+            if not enabled:
+                await asyncio.to_thread(cancel_inactive_tasks)
             return await get_settings()
         except (ValueError,TypeError) as exc: return _err(str(exc))
+
+    @app.get('/api/intents/groups')
+    async def groups() -> Any:
+        try:
+            rows = await asyncio.to_thread(deps.gowa_client.get_joined_groups)
+            return _ok(rows)
+        except Exception:
+            return _err('Não foi possível atualizar os grupos. Conecte o WhatsApp e tente novamente.', 503)
 
     @app.get('/api/intents/tools')
     async def get_tools() -> Any: return _ok(tools())
@@ -68,7 +78,7 @@ def register_routes(app: Any,deps: Any) -> None:
     @app.post('/api/intents')
     async def create(body:dict) -> Any:
         try:
-            data=validate_definition(body,available())
+            data=validate(body)
             data['plugin_id']=None
             if intent_repo.get_intent(data['id']): return _err('Identificador já cadastrado.',409)
             return _ok(intent_repo.save_intent(data))
@@ -79,11 +89,23 @@ def register_routes(app: Any,deps: Any) -> None:
         old=intent_repo.get_intent(id)
         if not old: return _err('Intenção não encontrada.',404)
         try:
-            data=validate_definition({**old,**body,'id':id,'plugin_id':old.get('plugin_id')},available())
-            # Editing an authorization invalidates active tasks, not just their next classification.
+            data=validate({**old,**body,'id':id,'plugin_id':old.get('plugin_id')})
+            # Existing tasks retain their instruction snapshot. Revoke only when
+            # authorization is removed, not when editing text or saving unchanged.
+            from agent.intent_runtime import IntentRuntime
+            runtime = deps.intent_runtime
             for task in intent_repo.list_tasks(10000):
-                if task['intent_id']==id and task['active_slot']:
-                    intent_repo.transition(task['id'],[task['status']],'paused' if task['payload'].get('outcome_unknown') else 'cancelled')
+                if task['intent_id'] != id or not task['active_slot']:
+                    continue
+                snapshot = task['payload'].get('intent', {})
+                revoked = (not IntentRuntime._eligible(runtime, data, task['phone'], task['payload'].get('is_group', False))
+                           or not set(snapshot.get('tools', [])) <= set(data.get('tools', []))
+                           or snapshot.get('action_type', 'tool') != data.get('action_type', 'tool')
+                           or snapshot.get('action_plugin_id') != data.get('action_plugin_id'))
+                if revoked:
+                    intent_repo.transition(task['id'], [task['status']],
+                        'paused' if task['payload'].get('outcome_unknown') else 'cancelled')
+                    intent_repo.append_audit(task['id'], 'authorization_revoked', {'reason':'intent_permissions_changed'})
             return _ok(intent_repo.save_intent(data))
         except (ValueError,TypeError) as exc: return _err(str(exc))
 
@@ -97,6 +119,7 @@ def register_routes(app: Any,deps: Any) -> None:
 
     @app.get('/api/intents/tasks')
     async def tasks() -> Any:
+        await asyncio.to_thread(intent_repo.recover_stale,expire_only=True)
         rows=intent_repo.list_tasks()
         for row in rows:
             row['audit']=intent_repo.list_audit(row['id'])
@@ -111,7 +134,7 @@ def register_routes(app: Any,deps: Any) -> None:
             if action not in {'cancel','transfer'} or body.get('reconciled') is not True:
                 return _err('Resultado externo incerto. Verifique a integração e confirme reconciliação antes de liberar a conversa.',409)
         if action=='approve':
-            if mode(settings)!='assisted': return _err('Modo assistido desativado.')
+            if not detection_enabled(settings): return _err('Detecção de intenções desativada.')
             if not await deps.intent_runtime.approve(id): return _err('Tarefa não pode ser retomada neste estado.',409)
         else:
             target={'pause':'paused','cancel':'cancelled','transfer':'transferred'}.get(action)

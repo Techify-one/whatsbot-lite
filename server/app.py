@@ -192,11 +192,9 @@ def create_app(
         })
         async def expire_intents() -> None:
             from db.repositories import intent_repo
-            import time
             while not state.stop_event.is_set():
-                for task in await asyncio.to_thread(intent_repo.list_tasks, 10000):
-                    if task['active_slot'] and not task['payload'].get('outcome_unknown') and task['expires_at'] <= time.time():
-                        await asyncio.to_thread(intent_repo.transition, task['id'], [task['status']], 'expired')
+                # Share the same zero-means-unlimited rule as runtime and API.
+                await asyncio.to_thread(intent_repo.recover_stale, expire_only=True)
                 await asyncio.sleep(30)
 
         tasks = [
@@ -362,9 +360,8 @@ def create_app(
     # broadcast_tool_calls is available via deps.
     auth.register_routes(app, deps)
     webhook.register_routes(app, deps)
-    from agent.intent_schema import register_plugin_intents, ensure_builtin_intents
+    from agent.intent_schema import register_plugin_intents
     register_plugin_intents(registry, agent_handler)
-    ensure_builtin_intents()
     intents_routes.register_routes(app, deps)
     logs.register_routes(app, deps)
     sandbox.register_routes(app, deps)

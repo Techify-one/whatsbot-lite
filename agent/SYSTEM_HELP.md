@@ -79,13 +79,15 @@ Cada opção abaixo tem um link direto. Ao abrir esse link, o WhatsBot-Lite sele
 
 ### Ativar ou interromper respostas automáticas
 
-Em **Painel → Agente → Automação**, use **Respostas automáticas**. Quando estiver desativado, o WhatsBot-Lite continua recebendo as conversas, mas não responde automaticamente.
+Em **Painel → Agente → Automação**, marque ou desmarque **Ativar agente de IA para responder mensagens** e clique em **Salvar Configurações**. Quando estiver desmarcado, o agente não responde automaticamente, mesmo que a IA esteja ativa na conversa ou que **IA ativada por padrão para novos contatos** esteja marcada. As mensagens continuam chegando e sendo guardadas normalmente.
+
+Para o agente responder, a ativação geral e a IA da conversa precisam estar ligadas. Se você desligar uma delas enquanto uma resposta está sendo preparada, ela não será enviada; se uma resposta dividida já começou, somente as partes ainda não enviadas serão interrompidas. Mensagens já entregues não são apagadas. A **detecção de intenções** tem ativação própria, em **Modelos e mídia → Ações por intenção**, e é independente desse interruptor do agente.
 
 [Abrir respostas automáticas]({{base_url}}/painel?aba=agente#auto-reply)
 
 ### Escolher se novos contatos começam com IA
 
-Em **Painel → Agente → Automação**, altere **IA padrão para novos contatos**. A mudança vale para contatos que chegarem depois dela; cada conversa também pode ter seu próprio estado de IA.
+Em **Painel → Agente → Automação**, altere **IA ativada por padrão para novos contatos** e salve. Essa opção define somente como começam as conversas novas; não liga o agente geral nem altera contatos existentes. Por exemplo: com essa opção marcada e **Ativar agente de IA para responder mensagens** desmarcada, o contato novo começa com IA ativa, mas o agente não responde até você ligar a ativação geral. Cada conversa também pode ter sua IA desligada individualmente.
 
 [Abrir IA para novos contatos]({{base_url}}/painel?aba=agente#default-ai)
 
@@ -112,7 +114,7 @@ Condições importantes:
 
 - Ao religar uma conversa que foi transferida, a etiqueta **transferido_atendente** é removida.
 - **Religar IA em grupos e mensagens arquivadas** vem desmarcado: grupos e conversas arquivadas continuam como estão. Se marcar, eles também são religados, mas nos grupos a IA ainda segue a opção **Resposta da IA em grupos**.
-- A opção **Respostas automáticas** precisa estar ativa, senão a IA não responde mesmo religada.
+- A opção **Ativar agente de IA para responder mensagens** precisa estar ativa, senão o agente não responde mesmo com a IA da conversa religada.
 - O contato usado para pedir a chave de acesso nunca é religado.
 
 [Abrir religar a IA automaticamente]({{base_url}}/painel?aba=agente#ai-reactivation)
@@ -204,6 +206,8 @@ Em **Painel → Agente → Comportamento**, configure o alerta mostrado quando a
 [Abrir alerta de transferência]({{base_url}}/painel?aba=agente#transfer-alert)
 
 ### Aviso de saldo baixo
+
+O saldo consultado pelo painel e pelo alerta usa a mesma conta Techify aberta pelo menu de saldo/recarga, quando a instalação tem o acesso à conta provisionado. Se a consulta falhar, isso não significa saldo zero; tente novamente ou confira o saldo na página da conta.
 
 Em **Painel → Agente → Comportamento**, ative ou desative o aviso de saldo baixo e defina o valor que dispara o alerta.
 
@@ -407,23 +411,52 @@ diretamente a última release estável de `Techify-one/whatsbot-lite`, não a br
 main. Depois que uma nova release é publicada, ela pode levar até cinco minutos
 para aparecer devido ao cache da consulta. Abra [Atualizar WhatsBot-Lite]({{base_url}}/painel?aba=sistema#update).
 
-## Modo assistido por intenções
+## Atendimento por intenções
 
 Abra a engrenagem → **Intenções** para configurar a classificação silenciosa e tarefas temporárias: [Abrir Intenções]({{base_url}}/intents).
 
-- **Desativado:** não responde por IA nem inicia intenções; as outras funções continuam.
-- **Assistido por Intenções:** só trabalha quando uma intenção habilitada corresponde a um pedido atual e autorizado. Sem correspondência, fica silencioso.
-- **Automático:** mantém o atendimento normal por IA. A atualização não ativa o modo assistido nem novas intenções automaticamente.
+A **detecção de intenções** tem seu próprio interruptor, separado de **Ativar agente de IA para responder mensagens**, na aba Agente. O antigo seletor de modos foi removido: somente os checkboxes atuais controlam a ativação. Com a detecção ligada, o sistema trata somente intenções cadastradas e volta ao silêncio ao concluir a tarefa. Desligar a detecção não muda a preferência do agente geral; ela volta a valer conforme seu checkbox. Enquanto a detecção está ligada, não há atendimento geral como alternativa: sem intenção correspondente e sem tarefa em andamento, a mensagem é guardada, mas não recebe resposta. Um **“oi”** sozinho, por exemplo, não inicia atendimento quando não corresponde a uma intenção cadastrada. Falha no classificador ou confiança insuficiente também mantêm o silêncio, sem chamar o agente geral.
 
-Em **Modo e classificador**, configure o provedor e a chave. É necessário também configurar a IA executora e uma senha de acesso ao painel em [Configurações]({{base_url}}/settings). A chave não volta à tela; deixe o campo vazio para mantê-la. Trocar de provedor não gera fallback automático para outra API paga.
+No **Painel → Modelos e mídia**, depois da transcrição de áudio e antes de Download automático de mídia, fica o bloco **Ações por intenção**: [Configurar detecção de intenções]({{base_url}}/painel?aba=modelos-midia#intent-model). Marque **Ativar detecção de intenções** e escolha o **Modelo de decisão**. O link **Gerenciar intenções**, no cabeçalho desse bloco, abre a lista. Use o botão geral **Salvar configurações**, no fim do Painel, para aplicar tudo; não há salvamento separado. A integração é sempre Techify e usa a chave de API já cadastrada acima, sem outra chave. **Avançado** reúne contexto, tempo limite, chamadas por minuto, limite diário e atualização do catálogo. Para ativar a detecção são necessários chave Techify válida e modelo disponível. **A senha do painel é opcional e não impede ativar intenções**; ela continua recomendada para proteger o acesso, especialmente quando o painel está acessível pela rede. Se o salvamento for recusado, a opção não foi aplicada e volta ao estado anterior ao atualizar a página; confira a mensagem de erro. Salve a chave e atualize o catálogo caso os modelos apareçam indisponíveis.
 
-Em **Nova intenção**, preencha nome, identificador, descrição, exemplos positivos e negativos, instruções, dados necessários e critérios de conclusão/cancelamento. Selecione os contatos autorizados ou autorize explicitamente todos; grupos precisam de permissão separada. Escolha somente as ferramentas necessárias, seus parâmetros fixos e a política de execução. Salve e habilite quando estiver pronto. Instalar um plugin não habilita suas intenções sozinho.
+A página abre diretamente com o título **Intenções**, a busca, o botão **Nova intenção** e a tabela, sem blocos de introdução. A tabela tem cabeçalho verde suave, marcadores de tipo de ação e linhas alternadas nos temas claro e escuro. Use **Buscar intenção** para filtrar nome, descrição, texto ou ferramenta. Clique no cabeçalho para ordenar; arraste um cabeçalho para mudar a posição da coluna, arraste sua borda para ajustar a largura ou dê dois cliques na borda para ajustar ao conteúdo. O botão **Colunas** mostra somente as caixas para exibir ou ocultar cada coluna, sem setas ou outros botões. A posição das colunas é alterada somente arrastando os cabeçalhos. A coluna Intenção permanece visível e os botões de ação ficam fixos à direita. Colunas extras incluem início da tarefa, conversas autorizadas, prazo e prioridade. O layout fica salvo neste navegador, e a ordenação fica no endereço da página. A lista usa toda a largura disponível.
 
-**Teste de classificação** não envia mensagens nem executa ferramentas, mas consulta a API configurada e pode consumir crédito. Em **Tarefas e histórico**, consulte decisões, pause, cancele ou transfira para uma pessoa. Antes de **Aprovar**, revise o nome da ferramenta, a conversa e todos os parâmetros exibidos. Operações de escrita precisam de aprovação específica mesmo quando a tarefa tem início automático. Se você responder manualmente, a tarefa transfere o atendimento para você.
+Cada intenção salva tem nome e identificador próprios. Ao clicar no nome ou em **Editar**, o endereço passa a incluir o ID, como `/intents?intent=agendar_reuniao`. Copie esse endereço para compartilhar a referência: abrir ou atualizar o link leva diretamente ao editor da mesma intenção. Voltar/avançar do navegador acompanha a abertura do editor; fechar remove o ID do endereço. Uma intenção nova usa `/intents?intent=new` até ser salva; depois o endereço recebe seu ID definitivo e o editor continua aberto. Rascunhos não salvos não são compartilhados pelo link. Se a intenção foi excluída, aparece um aviso de que não foi encontrada.
+
+Na lista em tabela, clique em **Nova intenção** ou **Editar**: abre um pop-up amplo com os campos em uma única sequência vertical, também no computador. Comece pelo **Nome na lista** (opcional) e descreva **O que a pessoa pede?** em **Quando reconhecer**. Em **Como responder**, escolha:
+- **Instruções:** escreva o que o agente deve fazer. Esse conteúdo entra no prompt da tarefa e não é enviado literalmente. O agente pode conversar para obter os dados necessários e volta ao silêncio ao concluir. Para um teste de agendamento, peça explicitamente horários fictícios; isso não cria uma reserva real.
+- **Ferramenta:** selecione explicitamente uma ou mais ferramentas para concluir o pedido.
+- **Plugin:** escolha um plugin ativo com ferramentas. Somente as ferramentas disponíveis desse plugin no momento de salvar serão autorizadas; instalar/ativar um plugin depois não amplia tarefas em andamento.
+
+O cabeçalho e o rodapé do editor permanecem visíveis enquanto os campos rolam. No rodapé ficam **Intenção ativa**, **Cancelar** e **Salvar intenção**. **Cancelar** ou o botão × fecham sem salvar; Escape também fecha quando não há salvamento em andamento.
+
+**Permissões e início** fica sempre visível: escolha quem pode usar e quando iniciar. Ao criar uma intenção, **Todos os contatos individuais** e **Iniciar automaticamente** já vêm selecionados; grupos não são incluídos e **Intenção ativa** já vem marcada. A intenção só passa a valer depois de salvar; você pode desativá-la antes de salvar. Editar uma intenção preserva as permissões e a política que já estavam salvas. Salvar sem mudanças ou alterar apenas instruções não cancela uma tarefa em andamento: ela termina com as instruções que recebeu ao iniciar. Desativar a intenção ou retirar sua autorização interrompe a tarefa. Operações que alteram dados continuam exigindo aprovação dos detalhes.
+
+**Encerramento** também fica aberto, antes de Avançado: preencha **Quando a tarefa está concluída?** e **Quando cancelar ou passar para uma pessoa?** se precisar orientar esses casos. Esses textos são opcionais: sem personalização, valem a conclusão do pedido e as regras padrão de cancelamento, transferência e expiração. Só **Opções avançadas** começa recolhido, agrupando prazo, confiança, exemplos, dados para concluir a tarefa e permissão para grupos. Nome e identificador são gerados a partir da descrição se você não informar nome. Instalar um plugin não habilita suas intenções sozinho.
+
+**IA temporária durante a tarefa:** ao reconhecer uma intenção autorizada, o chat registra uma nota de que a intenção ativou a IA temporariamente. A lista de conversas e o cabeçalho mostram **IA temporária**, com um relógio e o nome da intenção ao passar sobre o indicador. Isso não muda a preferência permanente da IA do contato. Na lista, sem tarefa ativa, o indicador mostra IA OFF quando a detecção está ligada ou o agente geral está desligado; o botão geral identifica separadamente “IA por intenções”, sem sugerir atendimento geral ativo. Enquanto a tarefa aguarda dados, como e-mail ou uma opção de horário, suas próximas mensagens continuam a mesma tarefa; não é necessário repetir o pedido inicial. As notas de ativação e desativação temporária usam o mesmo roxo escuro das transcrições, com texto lilás claro nos dois temas. São internas ao painel, não são enviadas pelo WhatsApp, e continuam no histórico depois de atualizar a página. Quando a tarefa termina, outra nota registra o encerramento e o indicador temporário desaparece. Sem outra intenção reconhecida, o fluxo volta ao silêncio. Uma mensagem realmente enviada por você pode transferir o atendimento para humano; a sincronização da própria resposta do bot não conta como intervenção sua.
+
+**Encerramento automático:** a tarefa volta ao silêncio ao concluir o objetivo; com ferramenta/plugin, a IA pede apenas os dados que faltarem e sinaliza a conclusão ao obter o resultado. Sem comprovação da integração, transfere para uma pessoa em vez de afirmar sucesso. A tarefa também para por cancelamento ou intervenção humana. Se você definir uma duração maior que zero, ela também para por prazo vencido; zero (padrão de novas intenções) significa sem vencimento. Isso não liga nem desliga o botão permanente da IA do contato: no modo assistido a autorização é por tarefa. Uma nova solicitação pode iniciar outra tarefa.
+
+**Teste de classificação** não envia mensagens nem executa ferramentas, mas consulta a API configurada e pode consumir crédito. Em **Tarefas e histórico**, consulte decisões, pause, cancele ou transfira para uma pessoa. As mudanças de estado ficam registradas com data/hora, estado anterior e novo, origem interna e motivo quando disponível, para investigar cancelamentos e encerramentos. O registro é salvo junto com a mudança, sem credenciais nem texto privado no diagnóstico. Antes de **Aprovar**, revise o nome da ferramenta, a conversa e todos os parâmetros exibidos. Operações de escrita precisam de aprovação específica mesmo quando a tarefa tem início automático. Se você responder manualmente, a tarefa transfere o atendimento para você.
 
 Para agendar reuniões, instale/configure um plugin real de calendário e associe as ferramentas de disponibilidade e criação. Sem integração, o sistema não pode consultar horários nem criar eventos e não deve afirmar que agendou. Nenhum calendário nativo é instalado automaticamente por esta funcionalidade.
 
 Em Intenções, “Últimas decisões silenciosas” mostra classificações/abstenções e falhas recentes sem texto privado das mensagens. Resultado externo incerto mantém a conversa bloqueada; verifique na integração antes de confirmar reconciliação e cancelar/transferir.
 
 ### Classificadores Techify Decisions (v0.3.1)
-Na tela Intenções, Techify · Decisions reutiliza a credencial Techify das Configurações. Selecione Decider Flash V1.2, Decider V1.2, Jev1.14, Gemini Decision1 ou GPT-6 Luna Decisions quando disponível no catálogo autenticado. Não pede outra chave. Usa API Decisions pelo proxy, não chat/completions. Salve antes de testar; teste pode consumir crédito. Configurações legadas permanecem intactas. Falha ou indisponibilidade não troca modelo automaticamente.
+Em Painel → Modelos e mídia → Ações por intenção → Modelo de decisão, Techify Decisions reutiliza a credencial Techify das Configurações. Selecione Decider Flash V1.2, Decider V1.2, Jev1.14, Gemini Decision1 ou GPT-6 Luna Decisions quando disponível no catálogo autenticado. Não pede outra chave. Usa API Decisions pelo proxy, não chat/completions. Salve antes de testar; teste pode consumir crédito. Configurações legadas permanecem intactas. Falha ou indisponibilidade não troca modelo automaticamente.
+
+### Grupos e ajustes avançados das intenções
+Por padrão nenhum grupo é enviado ao classificador, mesmo com “Todos os contatos individuais”. Em **Opções avançadas**, marque **Permitir em grupos autorizados** e selecione cada grupo. A lista é consultada no WhatsApp conectado ao abrir essa opção; **Atualizar grupos** consulta novamente. Use **Buscar grupo** para filtrar pelo nome ou identificador; os grupos marcados continuam selecionados mesmo fora do filtro. Falha de conexão mostra um aviso e não apaga a seleção. Somente grupos explicitamente selecionados podem usar aquela intenção. Intenções antigas sem uma lista explícita não autorizam grupos automaticamente.
+
+Os botões **?** explicam campos avançados ao passar o mouse, focar pelo teclado ou tocar:
+- **Duração máxima (segundos; 0 = sem limite)**: zero permite aguardar a resposta do contato sem prazo máximo, inclusive após reiniciar o sistema. Um valor positivo limita o tempo desde a abertura, incluindo esperas por contato/aprovação; não é intervalo de detecção. Intenções existentes conservam a duração já salva até você alterá-la.
+- **Confiança mínima**: segurança mínima para aceitar a classificação; por exemplo, 0,85 corresponde a 85%. Valores maiores tornam a detecção mais seletiva. Abaixo do limite, ou com classificação ambígua, nada é executado e nenhuma aprovação é solicitada.
+- **Dados para concluir a tarefa**: dados que a IA deve obter para executar o pedido, por exemplo data, horário, fuso e participantes de uma reunião. Não são palavras para reconhecer a intenção nem uma validação automática de campos.
+
+As aprovações não são enviadas ao WhatsApp privado: ficam em **Intenções → Tarefas, aprovações e histórico**. Abra a tarefa, revise e clique em **Aprovar**. Os campos curtos podem dividir a linha no computador; textos longos continuam usando a largura inteira. A prioridade não aparece mais no cadastro.
+
+O cadastro não exibe classificação incerta, capacidades necessárias ou parâmetros JSON. A IA preenche os argumentos das ferramentas selecionadas a partir do pedido e dos dados obtidos na conversa. Restrições técnicas antigas permanecem preservadas internamente; não é preciso programar para cadastrar uma intenção. Aprovações de operações que alteram dados ou escolhidas em “Ao reconhecer o pedido” são separadas da detecção: classificação abaixo da confiança mínima ou ambígua nunca cria uma aprovação.
+
+Pedidos de informações também podem acionar intenções: uma descrição em tópicos (por exemplo, dados que podem ser solicitados) não precisa indicar uma ferramenta ou ação externa. A classificação considera o pedido mais recente; concluir uma tarefa anterior não impede reconhecer outro pedido na mesma conversa.

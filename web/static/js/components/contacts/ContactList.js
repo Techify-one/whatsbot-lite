@@ -4,6 +4,7 @@ import htm from 'htm';
 import { SearchIcon, DefaultAvatar, GroupAvatar, SingleCheckIcon, DoubleCheckIcon, ClockIcon, ArchiveIcon } from './icons.js';
 import { formatTime, avatarUrl, formatPhoneDisplay } from './utils.js';
 import { TagPicker } from './TagPicker.js';
+import { IntentAiBadge } from './IntentAiBadge.js';
 
 const html = htm.bind(h);
 
@@ -60,7 +61,7 @@ function highlightParts(text, query) {
 
 // ── Contact List (WhatsApp Web sidebar) ──────────────────────────
 
-export function ContactList({ contacts, loading, search, onSearchChange, selected, onSelect, onContextMenu, typingState, showArchived, onToggleArchived, globalTags, onStartConversation, checkingPhone, checkPhoneError, wsConnected, autoReply, onToggleAutoReply,
+export function ContactList({ contacts, loading, search, onSearchChange, selected, onSelect, onContextMenu, typingState, showArchived, onToggleArchived, globalTags, onStartConversation, checkingPhone, checkPhoneError, wsConnected, autoReply, intentDetection, onToggleAutoReply,
   selectionMode, selectedPhones, onEnterSelection, onExitSelection, onToggleSelect, onSelectAll, onClearSelection, onBulkAI, onBulkArchive, onBulkTag, onBulkRemoveAllTags, onBulkPin, onBulkMarkRead, onBulkMarkUnread, onCreateTag }) {
   const headerBg = wsConnected === false ? 'bg-[#6b2c2c]' : showArchived ? 'bg-[#2a3942]' : 'bg-wa-teal';
   const selCount = (selectedPhones || []).length;
@@ -239,7 +240,7 @@ export function ContactList({ contacts, loading, search, onSearchChange, selecte
             title=${autoReply ? 'IA ativada globalmente — clique para desativar' : 'IA desativada globalmente — clique para ativar'}
           >
             <span class="inline-block w-[6px] h-[6px] rounded-full ${autoReply ? 'bg-green-400' : 'bg-red-400'}"></span>
-            ${autoReply ? 'IA Ativada' : 'IA Desativada'}
+            ${intentDetection ? 'IA por intenções' : autoReply ? 'IA geral ativada' : 'IA geral desativada'}
           </button>
         </div>
         <div class="flex items-center gap-2">
@@ -355,7 +356,9 @@ export function ContactList({ contacts, loading, search, onSearchChange, selecte
                           ? html`<span class="ml-[6px] text-[10px] font-semibold text-amber-400 bg-amber-500/15 rounded px-[5px] py-[1px] align-middle" title="Arquivado pela aplicação">APP</span>`
                           : null
                         }
-                        ${c.ai_enabled === false
+                        ${c.intent_ai_active
+                          ? html`<${IntentAiBadge} contact=${c} />`
+                          : (intentDetection || !autoReply || c.ai_enabled === false)
                           ? html`<span class="ml-[6px] text-[10px] font-semibold text-red-400 bg-red-500/15 rounded px-[5px] py-[1px] align-middle">IA OFF</span>`
                           : html`<span class="ml-[6px] text-[10px] font-semibold text-green-400 bg-green-500/15 rounded px-[5px] py-[1px] align-middle">IA</span>`
                         }

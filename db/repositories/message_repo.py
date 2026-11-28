@@ -369,6 +369,19 @@ def delete_all(contact_id: int) -> None:
         conn.execute(sa_delete(messages).where(messages.c.contact_id == contact_id))
 
 
+def is_persisted_outgoing(phone: str, msg_id: str) -> bool:
+    """Correlate an app send by wire identity, never by body or elapsed time."""
+    from db.tables import contacts
+    from db.repositories.contact_repo import _br_phone_variants
+    if not msg_id:
+        return False
+    with get_engine().connect() as conn:
+        return conn.execute(select(messages.c.id).join(
+            contacts, contacts.c.id == messages.c.contact_id
+        ).where(contacts.c.phone.in_(_br_phone_variants(phone)), messages.c.msg_id == msg_id,
+                messages.c.role == 'assistant').limit(1)).first() is not None
+
+
 def get_by_msg_id(msg_id: str) -> dict | None:
     """Look up a single message by its GOWA msg_id."""
     if not msg_id:

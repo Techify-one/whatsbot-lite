@@ -13,6 +13,7 @@ from server.auth import generate_salt, hash_password
 from server.helpers import _ok, _err, _mask_key
 from server import ai_reactivation, balance_monitor, media_policy
 from agent import group_mentions
+from agent.intent_config import detection_enabled, public_config, prepare_public_update, cancel_inactive_tasks
 from plugins.events import emit as emit_event, emit_with_filter
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,8 @@ def register_routes(app, deps):
             "disk_limit_gb": _disk_limit_gb(),
             "disk_limit_locked": bool(os.environ.get("WHATSBOT_DISK_LIMIT_GB", "").strip()),
             "auto_reply": settings.get("auto_reply", True),
+            "intent_detection_enabled": detection_enabled(settings),
+            "intent_classifier": public_config(settings),
             "max_context_messages": settings.get("max_context_messages", 10),
             "message_batch_delay": settings.get("message_batch_delay", 3.0),
             "split_messages": settings.get("split_messages", True),
@@ -117,9 +120,18 @@ def register_routes(app, deps):
             "gowa_auto_check_enabled",
             "whatsbot_update_notifications_enabled",
         }
-        if "auto_reply" in body and body["auto_reply"] != settings.get("auto_reply", False):
-            settings["intent_mode"] = "automatic" if body["auto_reply"] else "disabled"
+        try:
+            if "auto_reply" in body and not isinstance(body["auto_reply"], bool):
+                raise ValueError("Resposta automática deve ser verdadeiro ou falso.")
+            if "web_password" in body and not isinstance(body["web_password"], str):
+                raise ValueError("Senha de painel inválida.")
+            classifier = await prepare_public_update(settings, body)
+        except (ValueError, TypeError, OverflowError) as exc:
+            return _err(str(exc))
         keys_changed = []
+        if classifier is not None:
+            settings["intent_classifier"] = classifier
+            keys_changed.extend(["intent_classifier", "intent_detection_enabled"])
         for key, value in body.items():
             if key not in allowed_keys:
                 continue
@@ -154,6 +166,8 @@ def register_routes(app, deps):
                 logger.info("Web panel password removed.")
 
         settings.save()
+        if classifier is not None and not detection_enabled(settings):
+            await asyncio.to_thread(cancel_inactive_tasks)
 
         # Bot phone changed → refresh mention detection (the bot's display name
         # comes from GOWA, not config — see background.py).
@@ -256,9 +270,10 @@ def register_routes(app, deps):
         event emitted by ``balance_monitor`` after LLM calls.
         """
         api_key = settings.get("openrouter_api_key", "")
-        if not api_key:
+        access_token = settings.get("access_token", "")
+        if not api_key and not access_token:
             return _err("API key não configurada.", status=400)
-        balance = await balance_monitor.fetch_balance(api_key)
+        balance = await balance_monitor.fetch_balance(api_key, access_token=access_token)
         if balance is None:
             cached = balance_monitor.get_cached()
             if cached is None:

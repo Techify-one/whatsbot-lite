@@ -1,4 +1,4 @@
-"""Explicit assisted-mode configuration and encrypted installation-local credential."""
+"""Independent intent detection settings and encrypted installation-local credential."""
 from typing import Any
 import os
 from pathlib import Path
@@ -11,12 +11,59 @@ DEFAULTS = dict(provider="techify_decisions", model=DEFAULT_MODEL, base_url=LLM_
                 timeout_seconds=30, max_calls_per_minute=20, daily_budget_usd=1.0,
                 human_priority="transfer", ambiguity_margin=0.15)
 
-def mode(settings: Any) -> str:
-    explicit = settings.get("intent_mode", "")
-    return explicit if explicit in {"disabled", "assisted", "automatic"} else ("automatic" if settings.get("auto_reply", False) else "disabled")
+def detection_enabled(settings: Any) -> bool:
+    """Only the explicit detection checkbox authorizes intent processing."""
+    classifier = settings.get("intent_classifier", {})
+    return isinstance(classifier, dict) and classifier.get("enabled") is True
+
+
+def public_config(settings: Any) -> dict:
+    """Expose only classifier options, never legacy credentials or arbitrary fields."""
+    current = read_config(settings)
+    return {**{key: current[key] for key in DEFAULTS},
+            "provider": "techify_decisions", "base_url": LLM_API_BASE_URL,
+            "model": current["model"] if current["model"] in MODELS else DEFAULT_MODEL}
+
+
+async def prepare_public_update(settings: Any, body: dict) -> dict | None:
+    """Validate the entire candidate before the route writes any settings."""
+    if not ({"intent_detection_enabled", "intent_classifier"}.intersection(body)
+            or (detection_enabled(settings) and {"openrouter_api_key", "web_password"}.intersection(body))):
+        return None
+    enabled = body.get("intent_detection_enabled", detection_enabled(settings))
+    if not isinstance(enabled, bool):
+        raise ValueError("Detecção de intenções deve ser verdadeiro ou falso.")
+    supplied = body.get("intent_classifier", {})
+    if not isinstance(supplied, dict):
+        raise ValueError("Configuração do classificador inválida.")
+    current = public_config(settings)
+    candidate = validate_config({**current, **{k: v for k, v in supplied.items() if k in DEFAULTS},
+                                 "provider": "techify_decisions", "base_url": LLM_API_BASE_URL})
+    key = body.get("openrouter_api_key", settings.get("openrouter_api_key", ""))
+    if enabled:
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Configure a credencial Techify nas Configurações.")
+        previous = read_config(settings)
+        if (not detection_enabled(settings) or previous["provider"] != "techify_decisions"
+                or previous["model"] != candidate["model"] or key != settings.get("openrouter_api_key", "")):
+            from agent.intent_catalog import require_model
+            await require_model(key, candidate["model"])
+    # Retain legacy/unknown fields at rest, but never expose or use them publicly.
+    return {**settings.get("intent_classifier", {}), **candidate, "enabled": enabled}
+
+
+def cancel_inactive_tasks() -> None:
+    """Revoke pending authorizations without releasing uncertain external effects."""
+    from db.repositories import intent_repo
+    for task in intent_repo.list_tasks(10000):
+        if task["active_slot"]:
+            intent_repo.transition(task["id"], [task["status"]],
+                                   "paused" if task["payload"].get("outcome_unknown") else "cancelled", reason="intent_detection_disabled")
 
 def read_config(settings: Any) -> dict:
-    return {**DEFAULTS, **settings.get("intent_classifier", {}), "mode": mode(settings)}
+    current = {**DEFAULTS, **settings.get("intent_classifier", {})}
+    current.pop("mode", None)
+    return {**current, "enabled": detection_enabled(settings)}
 
 def _cipher(create: bool=False) -> Fernet:
     path = Path(os.environ.get("WHATSBOT_INTENT_KEY_FILE", str(get_data_dir()/"storages"/"intent.key")))

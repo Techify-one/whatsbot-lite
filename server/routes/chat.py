@@ -75,6 +75,8 @@ def _public_base_url(request: Request) -> str:
 
 
 _HELP_LINK_RULES = (
+    (re.compile(r"modelo.*decis|classificador|decisions|detec[çc][ãa]o.*inten|a[çc][õo]es por inten", re.I), "/painel?aba=modelos-midia#intent-model", "modelo de decisão para intenções"),
+    (re.compile(r"inten[çc][ãõ](?:o|es)|assistido", re.I), "/intents", "intenções assistidas"),
     (re.compile(r"religar (?:a )?ia|reativar (?:a )?ia|ia (?:volt|ligar|religa)\w* (?:sozinha|autom[áa]tic)|ligar (?:a )?ia (?:de novo|automatic)", re.I), "/painel?aba=agente#ai-reactivation", "religar a IA automaticamente"),
     (re.compile(r"prompt|instru(?:ç|c)ões? do agente|personalidade|comportamento da ia", re.I), "/painel?aba=agente#prompt", "instruções do agente"),
     (re.compile(r"importar|exportar|importa[çc][ãa]o|exporta[çc][ãa]o|backup|migrar (?:os )?(?:dados|conversas|contatos)|levar (?:as )?(?:conversas|configura)|pacote", re.I), "/painel?aba=sistema#import-export", "importar e exportar"),

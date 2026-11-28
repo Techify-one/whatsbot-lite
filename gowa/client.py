@@ -544,6 +544,26 @@ class GOWAClient:
                 return results
         return []
 
+    def get_joined_groups(self) -> list[dict]:
+        """Fetch current joined groups; never silently replace failures with an empty list."""
+        result = self._request("GET", "/user/my/groups", raise_on_error=True)
+        payload = result.get("results", {}) if isinstance(result, dict) else None
+        rows = payload.get("data") if isinstance(payload, dict) else payload
+        if not isinstance(rows, list):
+            raise ValueError("Não foi possível consultar os grupos. Conecte o WhatsApp e tente novamente.")
+        groups = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            jid = row.get("JID") or row.get("jid") or row.get("group_id") or row.get("id")
+            if not isinstance(jid, str) or not jid.endswith("@g.us"):
+                continue
+            metadata = row.get("GroupName") or row.get("group_name") or {}
+            nested = metadata.get("Name") or metadata.get("name") if isinstance(metadata, dict) else metadata
+            name = row.get("Name") or row.get("name") or row.get("subject") or nested or jid
+            groups[jid] = {"id": jid, "name": str(name)}
+        return sorted(groups.values(), key=lambda group: (group["name"].casefold(), group["id"]))
+
     def get_group_info(self, group_jid: str) -> dict | None:
         """Get full group metadata including announce mode and participants."""
         try:

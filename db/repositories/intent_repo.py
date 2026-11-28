@@ -10,6 +10,65 @@ from db.tables import intents, intent_tasks, intent_events, intent_operations, i
 from db.upsert import upsert
 
 TERMINAL = {"completed", "cancelled", "expired", "transferred", "failed"}
+RESPONDING = {"executing", "waiting_contact"}
+
+
+def ai_state(task: dict | None) -> dict:
+    """Derived task state, independent of the permanent contact AI preference."""
+    pending = bool(task and task['status'] not in TERMINAL and (task['expires_at'] == 0 or task['expires_at'] > time.time()))
+    return {
+        'intent_ai_active': bool(pending and task['status'] in RESPONDING),
+        'intent_ai_name': task['payload'].get('intent', {}).get('name') if pending else None,
+        'intent_ai_task_id': task['id'] if pending else None,
+        'intent_ai_status': task['status'] if pending else None,
+    }
+
+
+def contact_ai_states() -> dict[str, dict]:
+    """Batch lookup for contact lists; no per-contact task queries."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(select(intent_tasks).where(intent_tasks.c.active_slot.is_not(None))).mappings()
+        return {row['phone']: ai_state(_task(row)) for row in rows}
+
+
+def _transition_notice(conn: Any, before: dict, after: dict) -> dict | None:
+    """Write the private notice in the SAME transaction as the task transition."""
+    from db.tables import contacts, messages
+    was_active = before['status'] in RESPONDING
+    is_active = after['status'] in RESPONDING
+    if was_active == is_active:
+        return None
+    contact_id = conn.execute(select(contacts.c.id).where(contacts.c.phone == after['phone'])).scalar_one_or_none()
+    if contact_id is None:
+        return None
+    name = after['payload'].get('intent', {}).get('name') or 'Tarefa'
+    if is_active:
+        content = f'Intenção detectada: “{name}”. IA temporária ativada para esta tarefa.'
+    else:
+        reason = {'completed': 'concluída', 'cancelled': 'cancelada', 'failed': 'falhou',
+                  'transferred': 'transferida para atendimento humano', 'expired': 'expirada',
+                  'paused': 'pausada', 'waiting_owner': 'aguardando sua aprovação'}.get(after['status'], 'encerrada')
+        content = f'IA temporária desativada: tarefa “{name}” {reason}.'
+    message = dict(contact_id=contact_id, role='system_notice', content=content, ts=time.time())
+    result = conn.execute(insert(messages).values(**message))
+    message.pop('contact_id')
+    message['_id'] = result.inserted_primary_key[0]
+    return message
+
+
+def _publish_state(task: dict, notice: dict | None = None) -> None:
+    # Notifications must never make an already committed transition seem failed.
+    try:
+        from plugins.context import broadcast
+        from db.tables import contacts
+        with get_engine().connect() as conn:
+            enabled = conn.execute(select(contacts.c.ai_enabled).where(contacts.c.phone == task['phone'])).scalar_one_or_none()
+        broadcast('contact_ai_toggled', {'phone': task['phone'], 'ai_enabled': bool(enabled), **ai_state(task)})
+        if notice:
+            broadcast('new_message', {'phone': task['phone'], 'message': notice})
+    except Exception:
+        import logging
+        logging.getLogger(__name__).warning('Could not publish intent state notification')
 
 def _task(row: Any) -> Any:
     if row is None:
@@ -36,10 +95,10 @@ def save_intent(definition: dict) -> dict:
 def delete_intent(id: str) -> None:
     with get_engine().begin() as conn:
         conn.execute(delete(intents).where(intents.c.id == id))
-        rows=conn.execute(select(intent_tasks).where(intent_tasks.c.intent_id==id,intent_tasks.c.active_slot.is_not(None))).mappings().all()
-        for row in rows:
-            if not json.loads(row["payload"]).get("outcome_unknown"):
-                conn.execute(update(intent_tasks).where(intent_tasks.c.id==row["id"],intent_tasks.c.payload==row["payload"]).values(status="cancelled",active_slot=None,updated_at=time.time()))
+        rows = conn.execute(select(intent_tasks).where(intent_tasks.c.intent_id == id, intent_tasks.c.active_slot.is_not(None))).mappings().all()
+    for row in rows:
+        target = 'paused' if json.loads(row['payload']).get('outcome_unknown') else 'cancelled'
+        transition(row['id'], [row['status']], target)
 
 def active_task(phone: str) -> dict | None:
     with get_engine().connect() as conn:
@@ -53,7 +112,7 @@ def create_task(phone: str, intent_id: Any, event_key: str, snapshot: Any, timeo
     now = time.time()
     row = dict(id=str(uuid.uuid4()), phone=phone, active_slot=phone, intent_id=intent_id,
                status="detected", payload=json.dumps(snapshot), created_at=now, updated_at=now,
-               expires_at=now + timeout_seconds)
+               expires_at=now + timeout_seconds if timeout_seconds != 0 else 0)
     try:
         with get_engine().begin() as conn:
             if expected_owner_epoch is not None:
@@ -67,6 +126,12 @@ def create_task(phone: str, intent_id: Any, event_key: str, snapshot: Any, timeo
     return _task(row)
 
 def transition(id: str, expected_states: Any, status: Any, **fields: Any) -> bool:
+    # Capture only the Python call site, never stack locals or exception bodies.
+    import sys
+    caller = sys._getframe(1)
+    source = f"{caller.f_globals.get('__name__', 'unknown')}.{caller.f_code.co_name}"
+    reason = fields.pop('reason', None)
+    del caller
     allowed = {k: v for k, v in fields.items() if k in {"payload", "expires_at"}}
     if "payload" in allowed:
         allowed["payload"] = json.dumps(allowed["payload"])
@@ -74,8 +139,25 @@ def transition(id: str, expected_states: Any, status: Any, **fields: Any) -> boo
     if status in TERMINAL:
         allowed["active_slot"] = None
     with get_engine().begin() as conn:
-        result = conn.execute(update(intent_tasks).where(intent_tasks.c.id == id, intent_tasks.c.status.in_(expected_states)).values(**allowed))
-        return bool(result.rowcount)
+        row = conn.execute(select(intent_tasks).where(intent_tasks.c.id == id).with_for_update()).mappings().first()
+        if row is None or row['status'] not in expected_states:
+            return False
+        before = _task(row)
+        result = conn.execute(update(intent_tasks).where(
+            intent_tasks.c.id == id, intent_tasks.c.status == before['status']
+        ).values(**allowed))
+        if not result.rowcount:
+            return False
+        after = {**before, **allowed, 'payload': json.loads(allowed['payload']) if 'payload' in allowed else before['payload']}
+        notice = _transition_notice(conn, before, after)
+        if before['status'] != after['status']:
+            conn.execute(insert(intent_audit).values(task_id=id, event='state_transition',
+                details=json.dumps({'from': before['status'], 'to': after['status'],
+                    'source': source, 'reason': reason or 'state_changed'}, ensure_ascii=False),
+                created_at=time.time()))
+    if before['status'] != after['status']:
+        _publish_state(after, notice)
+    return True
 
 def claim_event(key: str) -> bool:
     try:
@@ -118,20 +200,35 @@ def get_operation(task_id: str,key: str) -> dict | None:
         return dict(row, result=json.loads(row["result"]) if row["result"] else None)
 operation_result = get_operation
 
-def recover_stale() -> None:
+def recover_stale(*, expire_only: bool=False) -> None:
     now=time.time()
+    notifications = []
     with get_engine().begin() as conn:
         rows=conn.execute(select(intent_tasks).where(intent_tasks.c.active_slot.is_not(None))).mappings().all()
         for row in rows:
             payload=json.loads(row["payload"])
+            if expire_only and (payload.get("outcome_unknown") or row["expires_at"] == 0 or row["expires_at"]>now):
+                continue
             if payload.get("outcome_unknown"):
                 fields={"status":"paused", "updated_at":now}
-            elif row["expires_at"]<=now:
+            elif row["expires_at"] > 0 and row["expires_at"]<=now:
                 fields={"status":"expired","active_slot":None,"updated_at":now}
             elif row["status"] in {"executing","validating","detected"}:
                 fields={"status":"paused","updated_at":now}
             else: continue
-            conn.execute(update(intent_tasks).where(intent_tasks.c.id==row["id"],intent_tasks.c.payload==row["payload"],intent_tasks.c.status==row["status"]).values(**fields))
+            before = _task(row)
+            changed = conn.execute(update(intent_tasks).where(intent_tasks.c.id==row["id"],intent_tasks.c.payload==row["payload"],intent_tasks.c.status==row["status"]).values(**fields))
+            if changed.rowcount:
+                after = {**before, **fields}
+                notice = _transition_notice(conn, before, after)
+                conn.execute(insert(intent_audit).values(task_id=after['id'], event='state_transition',
+                    details=json.dumps({'from':before['status'], 'to':after['status'],
+                        'source':'intent_repo.recover_stale',
+                        'reason':'deadline_expired' if after['status']=='expired' else 'restart_recovery'}),
+                    created_at=time.time()))
+                notifications.append((after, notice))
+    for task, notice in notifications:
+        _publish_state(task, notice)
 
 
 def reserve_classification(max_per_minute: int, daily_budget_usd: float, reservation_usd: float=0.01) -> bool:

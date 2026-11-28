@@ -13,6 +13,7 @@ from gowa.client import GOWASendError, extract_msg_id
 
 from db.repositories import contact_repo, message_repo
 from agent import group_mentions
+from agent.intent_config import detection_enabled
 from server import file_manager, media_policy
 from server.execution import astart_execution, aend_execution, atrack_step, prune_executions
 from server.helpers import _ok, parse_split_reply
@@ -510,10 +511,25 @@ def register_routes(app, deps):
             text = re.sub(rf"@{re.escape(bot_name)}", "", text, flags=re.IGNORECASE).strip()
         return text
 
+    # Early echoes wait until the acknowledged wire identity has been persisted.
+    outgoing_pending: dict[str, asyncio.Event] = {}
+
     # ── Reply Splitting & Sending ─────────────────────────────────
+
+    def _automatic_reply_enabled(phone: str) -> bool:
+        """The global switch and the conversation must both allow general replies."""
+        return (bool(settings.get("auto_reply", False))
+                and not detection_enabled(settings)
+                and bool(agent_handler._get_contact(phone).ai_enabled))
+
+    class _AutomaticReplyDisabled(Exception):
+        """Stop unsent reply parts without dropping already delivered messages."""
 
     async def _send_reply(phone: str, reply: str, intent_task_id: str | None = None):
         """Send reply (possibly split into multiple parts) and broadcast."""
+        if not intent_task_id and not _automatic_reply_enabled(phone):
+            await asyncio.to_thread(gowa_client.stop_chat_presence, phone)
+            return
         # Plugin filter: full raw reply before split
         reply = await apply_filter("filter.reply.raw", reply, {"phone": phone})
         if reply is None:
@@ -544,7 +560,7 @@ def register_routes(app, deps):
         for i, part in enumerate(parts):
             if intent_task_id:
                 current = intent_repo.get_task(intent_task_id)
-                if not current or current['status'] not in {'executing', 'waiting_contact'} or intent_mode(settings) != 'assisted':
+                if not current or current['status'] not in {'executing', 'waiting_contact'} or not detection_enabled(settings):
                     raise RuntimeError('intent_no_longer_active')
             # Plugin filter: each part right before send (signature, formatting, redact)
             part = await apply_filter(
@@ -580,17 +596,32 @@ def register_routes(app, deps):
             state.recently_sent[sent_key] = time.time()
 
             send_result = None
+            pending = asyncio.Event()
+            outgoing_pending[phone] = pending
             try:
                 def guarded_send():
+                    # Recheck after model latency, typing waits, filters and split delays.
+                    if not intent_task_id and not _automatic_reply_enabled(phone):
+                        raise _AutomaticReplyDisabled()
                     if intent_task_id:
                         current = intent_repo.get_task(intent_task_id)
-                        if not current or current['status'] not in {'executing', 'waiting_contact'} or intent_mode(settings) != 'assisted':
+                        if not current or current['status'] not in {'executing', 'waiting_contact'} or not detection_enabled(settings):
                             raise RuntimeError('intent_no_longer_active')
                     if intent_task_id and not agent_handler._get_contact(phone).can_send:
                         raise RuntimeError('group_send_not_allowed')
                     return gowa_client.send_message(phone, send_text, mentions)
                 send_result = await asyncio.to_thread(guarded_send)
+                part_msg_id = extract_msg_id(send_result)
+                await asyncio.to_thread(agent_handler.save_assistant_message, phone, part,
+                                        msg_id=part_msg_id, status="sent")
+                contact = agent_handler._contacts.get(phone)
+                if contact:
+                    await asyncio.to_thread(contact.increment_unread_ai)
                 await atrack_step("gowa_send", {"phone": phone, "part": i + 1, "total_parts": len(parts)})
+            except _AutomaticReplyDisabled:
+                state.recently_sent.pop(sent_key, None)
+                logger.info("[Batch] Automatic reply disabled for %s; stopping unsent parts", phone)
+                break
             except GOWASendError as e:
                 logger.error("[Batch] Send failed for %s (part %d/%d): %s", phone, i + 1, len(parts), e)
                 await atrack_step("gowa_send", {
@@ -603,15 +634,13 @@ def register_routes(app, deps):
                 })
                 if intent_task_id: raise RuntimeError("intent_send_failed") from None
                 return
+            finally:
+                pending.set()
+                if outgoing_pending.get(phone) is pending:
+                    outgoing_pending.pop(phone, None)
 
             part_msg_id = extract_msg_id(send_result)
             sent_parts.append((part, part_msg_id))
-            if intent_task_id:
-                # Persist each acknowledged part before a later part can be cancelled.
-                await asyncio.to_thread(agent_handler.save_assistant_message, phone, part,
-                                        msg_id=part_msg_id, status="sent")
-                contact = agent_handler._contacts.get(phone)
-                if contact: await asyncio.to_thread(contact.increment_unread_ai)
 
             # Broadcast each part to frontend individually
             await ws_manager.broadcast("new_message", {
@@ -628,27 +657,17 @@ def register_routes(app, deps):
                 "ts": time.time(),
             })
 
-        # Save each part as a separate message to preserve split across page refresh
-        for part, part_msg_id in ([] if intent_task_id else sent_parts):
-            try:
-                await asyncio.to_thread(agent_handler.save_assistant_message, phone, part,
-                                        msg_id=part_msg_id, status="sent")
-                # Increment unread AI count (operator hasn't seen this reply yet)
-                contact = agent_handler._contacts.get(phone)
-                if contact:
-                    await asyncio.to_thread(contact.increment_unread_ai)
-            except Exception as e:
-                logger.error("[Batch] Failed to save reply for %s: %s", phone, e)
-
         await asyncio.to_thread(gowa_client.stop_chat_presence, phone)
+        if not sent_parts:
+            return
         state.msg_count += 1
-        full_reply = "\n".join(parts)
+        full_reply = "\n".join(part for part, _ in sent_parts)
         await atrack_step("response_sent", {
             "phone": phone,
-            "parts": len(parts),
+            "parts": len(sent_parts),
             "reply_preview": full_reply[:200],
         })
-        logger.info("[Batch] Replied to %s (%d parts): %s", phone, len(parts), full_reply[:80])
+        logger.info("[Batch] Replied to %s (%d parts): %s", phone, len(sent_parts), full_reply[:80])
 
         await ws_manager.broadcast("status", {
             "connected": state.connected,
@@ -866,13 +885,12 @@ def register_routes(app, deps):
             state.sending[phone] = False
 
     from agent.intent_runtime import IntentRuntime
-    from agent.intent_config import mode as intent_mode
     from db.repositories import intent_repo
 
     async def _send_intent_reply(phone: str, reply: str):
         await _wait_typing_paused(phone)
         task = intent_repo.active_task(phone)
-        if not task or task['status'] not in {'executing', 'waiting_contact'} or intent_mode(settings) != 'assisted':
+        if not task or task['status'] not in {'executing', 'waiting_contact'} or not detection_enabled(settings):
             raise RuntimeError('intent_no_longer_active')
         state.sending[phone] = True
         try:
@@ -892,7 +910,7 @@ def register_routes(app, deps):
         """Cancel existing orchestrator (unless mid-send) and spawn a new one."""
         existing = state.processing_tasks.get(phone)
         if existing and not existing.done():
-            if state.sending.get(phone) or intent_mode(settings) == "assisted":
+            if state.sending.get(phone) or detection_enabled(settings):
                 # Mid-send — don't cancel. The current orchestrator will spawn the next
                 # cycle automatically when it finishes sending (sees pending_messages).
                 return
@@ -947,7 +965,7 @@ def register_routes(app, deps):
                 "combined_preview": "\n".join(t for t in text_parts if t)[:200],
             })
 
-            if contact.ai_enabled and settings.get("auto_reply", True):
+            if _automatic_reply_enabled(phone):
                 msg_ids = await asyncio.to_thread(contact.mark_user_messages_as_read)
                 if msg_ids:
                     for mid in msg_ids:
@@ -973,11 +991,11 @@ def register_routes(app, deps):
                         "source": "batch_text",
                         "ts": time.time(),
                     })
-                    if intent_mode(settings) == "assisted":
+                    if detection_enabled(settings):
                         await deps.intent_runtime.handle(
                             phone, combined, phone + ':' + '|'.join(text_msg_ids),
                             context=_intent_context(contact), is_group=contact.is_group)
-                    elif contact.ai_enabled and intent_mode(settings) == "automatic":
+                    elif _automatic_reply_enabled(phone):
                         if not agent_handler.api_key:
                             notice = "[WhatsBot-Lite] API key não configurada."
                             contact.add_message("system_notice", notice)
@@ -1101,13 +1119,13 @@ def register_routes(app, deps):
                             },
                         })
 
-                if intent_mode(settings) == "assisted":
+                if detection_enabled(settings):
                     if transcription:
                         await deps.intent_runtime.handle(phone, transcription,
                             phone + ':' + str(item.get('msg_id', '')),
                             context=_intent_context(contact) + [{'role':'user','content':transcription}], is_group=contact.is_group)
                     continue
-                if not contact.ai_enabled or intent_mode(settings) != "automatic":
+                if not _automatic_reply_enabled(phone):
                     continue
 
                 if not agent_handler.api_key:
@@ -1651,12 +1669,17 @@ def register_routes(app, deps):
 
         state.processed_messages.add(msg_id)
 
-        # Filter GOWA echo-backs: ignore messages we recently sent
-        if text:
-            sent_key = f"{phone}:{text[:120]}"
-            sent_at = state.recently_sent.pop(sent_key, None)
-            if sent_at and (time.time() - sent_at) < 30:
-                logger.info("[Webhook] Ignoring echo-back for %s", phone)
+        # Body matches are not identities: a contact or human operator may send
+        # exactly the same text. Only an outgoing persisted wire id proves echo.
+        if is_from_me:
+            pending = outgoing_pending.get(phone)
+            if pending:
+                try:
+                    await asyncio.wait_for(pending.wait(), timeout=10)
+                except asyncio.TimeoutError:
+                    pass
+            if await asyncio.to_thread(message_repo.is_persisted_outgoing, phone, msg_id):
+                logger.info("[Webhook] Ignoring persisted outgoing echo for %s", phone)
                 return _ok({"status": "echo"})
 
         # Sync outgoing messages sent from phone (not via our app)
@@ -1749,7 +1772,7 @@ def register_routes(app, deps):
         # media_type/media_path already resolved by _extract_media above.
 
         # Persistent per-message dedup is independent of batch composition/reconnects.
-        if intent_mode(settings) == 'assisted':
+        if detection_enabled(settings):
             stable_id = data.get('id') or data.get('Id') or data.get('message_id')
             if stable_id and not intent_repo.claim_event('inbound:' + hashlib.sha256((phone + ':' + str(stable_id)).encode()).hexdigest()):
                 return _ok({'status': 'duplicate'})
@@ -1938,7 +1961,7 @@ def register_routes(app, deps):
         # For group messages without mention: save to history but don't trigger AI.
         # Persist media_type/media_path so the chat panel can render the audio/image/document
         # player on reload, the same way it does for private chats.
-        if skip_ai and intent_mode(settings) != "assisted":
+        if skip_ai and not detection_enabled(settings):
             # Transcribe audio/describe image even though the AI won't reply, so the
             # transcription card still appears in the panel — matches private-chat UX.
             transcription = ""

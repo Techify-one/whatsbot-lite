@@ -830,13 +830,17 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   // Handle real-time AI toggle (e.g. from transfer_to_human tool)
   useEffect(() => {
     if (!contactAiToggled) return;
-    const { phone, ai_enabled } = contactAiToggled;
+    const { phone } = contactAiToggled;
     if (!phone) return;
+    const fields = {};
+    for (const key of ['ai_enabled', 'intent_ai_active', 'intent_ai_name', 'intent_ai_task_id', 'intent_ai_status']) {
+      if (Object.prototype.hasOwnProperty.call(contactAiToggled, key)) fields[key] = contactAiToggled[key];
+    }
     setContacts(prev => prev.map(c =>
-      c.phone === phone ? { ...c, ai_enabled } : c
+      c.phone === phone ? { ...c, ...fields } : c
     ));
     if (phone === selectedRef.current) {
-      setContactData(prev => prev ? { ...prev, ai_enabled } : prev);
+      setContactData(prev => prev ? { ...prev, ...fields } : prev);
     }
   }, [contactAiToggled]);
 
@@ -1145,7 +1149,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
           checkingPhone=${checkingPhone}
           checkPhoneError=${checkPhoneError}
           wsConnected=${wsConnected}
-          autoReply=${autoReply}
+          autoReply=${autoReply} intentDetection=${!!config?.intent_detection_enabled}
           onToggleAutoReply=${handleToggleAutoReply}
           selectionMode=${selectionMode}
           selectedPhones=${selectedPhones}

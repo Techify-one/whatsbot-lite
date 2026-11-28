@@ -494,6 +494,8 @@ def list_contacts(q: str = "", archived: bool = False) -> list[dict]:
         ).all():
             tags_by_contact.setdefault(tag_row.contact_id, []).append(tag_row.name)
 
+        from db.repositories import intent_repo
+        intent_states = intent_repo.contact_ai_states()
         results = []
         for row in rows:
             contact_id = row["id"]
@@ -527,6 +529,7 @@ def list_contacts(q: str = "", archived: bool = False) -> list[dict]:
                 "unread_ai_count": row["unread_ai_count"],
                 "has_unread_mention": bool(row["has_unread_mention"]),
                 "ai_enabled": bool(row["ai_enabled"]),
+                **intent_states.get(row['phone'], intent_repo.ai_state(None)),
                 "is_group": is_group,
                 "group_name": group_name,
                 "is_archived": bool(row["is_archived"]),
@@ -583,6 +586,8 @@ def get_full_contact(phone: str) -> dict | None:
         ).all()
 
     data = _row_to_dict(row)
+    from db.repositories import intent_repo
+    data.update(intent_repo.ai_state(intent_repo.active_task(row['phone'])))
     data["info"] = {
         "name": row["name"],
         "email": row["email"],

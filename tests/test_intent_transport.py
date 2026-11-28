@@ -16,7 +16,7 @@ def setup(tmp_path,monkeypatch):
     init_db(tmp_path/'db.sqlite')
     class Settings(dict):
         data_dir=tmp_path
-    settings=Settings(intent_mode='assisted',response_delay_min=0,response_delay_max=0,split_messages=False)
+    settings=Settings(intent_classifier={'enabled':True},response_delay_min=0,response_delay_max=0,split_messages=False)
     gowa=MagicMock();gowa.send_message.return_value={'results':{'message_id':'sent'}}
     handler=MagicMock();handler._get_contact.return_value.can_send=True
     deps=SimpleNamespace(settings=settings,gowa_client=gowa,agent_handler=handler,ws_manager=SimpleNamespace(broadcast=AsyncMock()),state=AppState(),statics_media_dir=tmp_path)

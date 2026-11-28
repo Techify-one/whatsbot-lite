@@ -1,8 +1,8 @@
 ## Atualização v0.3.1: classificação pelo proxy Techify
 
-Para novas configurações, o padrão é **Techify · Decisions**, com Decider Flash V1.2 pré-selecionado, mas o modo continua desativado. Configurações salvas de Jev direto ou LLM JSON permanecem intactas, identificadas como legadas. Não há migração silenciosa de provedor nem envio de uma credencial ao outro.
+Para novas configurações, o padrão é **Techify · Decisions**, com Decider Flash V1.2 pré-selecionado, mas a detecção continua desativada. Configurações salvas de Jev direto ou LLM JSON permanecem intactas, identificadas como legadas. Não há migração silenciosa de provedor nem envio de uma credencial ao outro.
 
-Na tela Intenções, selecione o provedor Techify e um dos cinco modelos confirmados:
+Em Painel → Modelos e mídia → Ações por intenção (`/painel?aba=modelos-midia#intent-model`), selecione um dos cinco modelos confirmados do proxy Techify:
 - `perplexity/pplx-decider-flash-v1.2` — Perplexity Decider Flash V1.2.
 - `perplexity/pplx-decider-v1.2` — Perplexity Decider V1.2.
 - `typesafe/jev-1.14` — TypeSafe Jev 1.14.
@@ -53,21 +53,24 @@ A referência **Jev da TypeSafe AI** foi confirmada em documentação oficial: [
 
 Não foi executado benchmark próprio de precisão em português, negação ou mensagens informais. Probabilidade/confiança do provedor não é garantia de acerto. A janela inclui mensagens do contato e do proprietário para reduzir pendências já resolvidas. Use testes representativos antes de habilitar, mantendo escopos restritos e aprovação humana. Não há fallback pago silencioso. A interface `Classifier.classify` permite trocar o adaptador sem mudar o orquestrador.
 
-## Configuração legada pela interface (Jev direto / LLM JSON)
+## Configuração e ativação
 
-1. Atualize a instalação pelo procedimento normal do projeto, preservando o diretório de dados e fazendo backup antes da migração.
-2. Abra engrenagem → **Intenções** (`/intents`). A atualização preserva o modo automático anterior quando já usado; o novo modo assistido e novas intenções não são ativados automaticamente.
-3. Configure a IA executora e senha do painel em Configurações. Em Intenções, escolha Jev ou LLM com JSON estruturado, modelo, chave, janela (10–50), timeout, taxa e orçamento estimado. Para o adaptador LLM, configure explicitamente URL HTTPS e modelo compatível; trocar somente o seletor não converte URL/modelo do provedor anterior.
-4. A chave fica criptografada no armazenamento da instalação. Campo vazio preserva a chave; a opção de remover exclui o valor salvo. Não há chave exposta de volta ao frontend.
-5. Crie a intenção: nome/ID, descrição, exemplos, instruções, dados necessários, critérios, escopos e política. Escolha explicitamente ferramentas e parâmetros fixos. Nenhuma ferramenta é concedida por omissão.
-6. Teste classificação com uma conversa autorizada. A simulação não envia mensagens nem chama ferramentas, mas usa a API do classificador e pode custar crédito.
-7. Habilite a intenção e selecione Assistido por Intenções. Mudanças são aplicadas sem reinício. Se faltarem chave, IA executora ou senha de painel, a ativação é rejeitada com explicação.
+1. Atualize a instalação preservando o diretório de dados e fazendo backup antes da migração.
+2. Abra engrenagem → **Intenções** (`/intents`) para cadastrar pedidos e suas ações. Escolha texto, ferramentas ou plugin, critérios, permissões e política de início.
+3. Em **Painel → Modelos e mídia → Ações por intenção** (`/painel?aba=modelos-midia#intent-model`), escolha o modelo Techify Decisions e marque **Ativar detecção de intenções**. Configure antes a chave Techify e a IA executora. Senha do painel é opcional para intenções, mas recomendada para proteger o acesso. Salve pelo botão geral do Painel.
+4. As opções avançadas incluem janela (10–50), timeout, taxa e orçamento estimado. Configurações de provedores legados podem continuar armazenadas, mas o painel usa Techify; não exponha nem reutilize credenciais entre provedores.
+5. Teste classificação com uma conversa autorizada. A simulação não envia mensagens nem chama ferramentas, mas usa a API do classificador e pode custar crédito.
+6. Os controles atuais são independentes: `intent_classifier.enabled` autoriza detecção e tarefas; `auto_reply` autoriza o agente geral somente quando a detecção está desligada e a IA do contato está ligada. Para usar apenas intenções, ligue a detecção e mantenha o agente geral desligado.
+
+Não há mais seletor de modos. `intent_mode` não é lido nem gravado pelo core e valores antigos no banco não têm efeito; eles não são migrados para uma autorização implícita. A função `detection_enabled(settings)` verifica exclusivamente `intent_classifier.enabled is True`. Ativação/desativação ocorre sem reinício. Credenciais de classificador legado continuam cifradas, somente escrita, sem retorno ao navegador.
 
 Políticas de início: automática, confirmação do contato, aprovação do proprietário ou não executar. Por segurança, **operações de escrita exigem aprovação específica**, mesmo após início automático. O painel exibe ferramenta e argumentos exatos antes da aprovação. Leia destinatários, datas e efeitos antes de confirmar.
 
 ## Fluxo e prioridade humana
 
-Mensagens elegíveis são classificadas fora do recebimento normal. Sem intenção elegível/confiança suficiente, silêncio. Tarefa ativa recebe as respostas subsequentes, sem criar novo agente para cada resposta. Estados persistidos incluem `detected`, `validating`, `executing`, `waiting_owner`, `waiting_contact`, `paused`, `completed`, `cancelled`, `expired`, `transferred`, `failed`.
+Mensagens elegíveis são classificadas fora do recebimento normal. Sem intenção elegível/confiança suficiente, silêncio. Um “oi” sem correspondência e sem tarefa ativa é apenas salvo: não cria tarefa, não envia resposta e não chama o agente geral. Falha no classificador também não dispara fallback. Esse contrato é coberto pelo webhook offline em `tests/test_auto_reply_gate.py`; ele não representa uma garantia de precisão semântica do fornecedor. Tarefa ativa recebe as respostas subsequentes, sem criar novo agente para cada resposta. Estados persistidos incluem `detected`, `validating`, `executing`, `waiting_owner`, `waiting_contact`, `paused`, `completed`, `cancelled`, `expired`, `transferred`, `failed`.
+
+A IA temporária é derivada do estado persistido da tarefa (`executing`/`waiting_contact`), sem sobrescrever a preferência permanente `contacts.ai_enabled`. A listagem e o detalhe de contatos expõem `intent_ai_active`, `intent_ai_name`, `intent_ai_task_id`, `intent_ai_status`, também enviados pelo WS `contact_ai_toggled`. Lista e cabeçalho mostram um relógio com **IA temporária**. Notas internas `system_notice` registram a ativação e o encerramento, sem unread, sem contexto do modelo e sem WhatsApp. Respostas subsequentes (e-mail, opção) retomam a mesma tarefa. O eco de uma mensagem do próprio bot, identificado pelo ID persistido, não conta como intervenção humana, mesmo após repetição ou reinício.
 
 Há lock local por conversa, unicidade persistida de tarefa ativa e deduplicação de eventos/operações. Conclusão libera a conversa para novas intenções. Resposta manual do proprietário transfere a tarefa para humano. Cancelamento, desativação e revogação de ferramentas impedem novas chamadas. Pausa não executa novas ações; aprovação retoma uma tarefa pausada dentro das mesmas permissões. Estados e resultados incertos após falha/reinício devem ser tratados conservadoramente, nunca repetindo escrita às cegas.
 
@@ -103,7 +106,7 @@ Todas seguem autenticação do painel e envelope `{ok, data}` ou erro:
 - `GET /api/intents`, `POST /api/intents`
 - `PUT /api/intents/{id}`, `DELETE /api/intents/{id}`
 - `GET /api/intents/tools`
-- `GET /api/intents/settings`, `PUT /api/intents/settings`
+- `GET /api/intents/settings`, `PUT /api/intents/settings`: campo `enabled` booleano; não retorna seletor `mode` e rejeita esse parâmetro com HTTP 400. O painel atual salva pelo `PUT /api/config` com `intent_detection_enabled`.
 - `POST /api/intents/test` com `{text, phone}`
 - `GET /api/intents/tasks` e `GET /api/intents/decisions` (últimas 200 decisões silenciosas)
 - `POST /api/intents/tasks/{id}/{action}`: `pause`, `cancel`, `transfer`, `approve`

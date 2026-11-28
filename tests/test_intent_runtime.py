@@ -22,7 +22,7 @@ class Repo:
     def create_task(self,phone,intent_id,event_key,snapshot,timeout_seconds,expected_owner_epoch=None):
         if expected_owner_epoch is not None and expected_owner_epoch!=self.owner_epoch(phone): return None
         if self.active_task(phone): return None
-        id=str(len(self.tasks)+1); self.tasks[id]=dict(id=id,phone=phone,intent_id=intent_id,payload=copy.deepcopy(snapshot),status='detected',expires_at=time.time()+timeout_seconds)
+        id=str(len(self.tasks)+1); self.tasks[id]=dict(id=id,phone=phone,intent_id=intent_id,payload=copy.deepcopy(snapshot),status='detected',expires_at=time.time()+timeout_seconds if timeout_seconds else 0)
         return self.get_task(id)
     def transition(self,id,states,status,**fields):
         if self.tasks[id]['status'] not in states: return False
@@ -47,15 +47,126 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.repo=Repo(); self.sent=[]; self.classifier=Classifier()
         self.handler=SimpleNamespace(api_key='test',_tool_executors={},_tool_originals={'create':{'function':{'parameters':{'type':'object','properties':{'hour':{'type':'integer'}},'required':['hour'],'additionalProperties':False}}}},_disabled_tools=set(),intent_tool_metadata={})
-        self.settings={'intent_mode':'assisted'}
+        self.settings={'intent_classifier':{'enabled':True}}
         self.patch=patch('agent.intent_runtime.get_api_key',return_value='test');self.patch.start();self.addCleanup(self.patch.stop)
         async def send(phone,text): self.sent.append((phone,text))
         async def plan(task,obs): return {'reply':'feito','status':'completed'}
         self.runtime=IntentRuntime(self.settings,self.handler,send,repo=self.repo,classifier=self.classifier,planner=plan)
-    async def test_modes_silent(self):
-        for mode in ['disabled','automatic']:
-            self.settings['intent_mode']=mode;await self.runtime.handle('1','hello',mode)
-        self.assertEqual(self.classifier.calls,0);self.assertEqual(self.sent,[])
+    async def test_zero_expiry_waits_for_contact_without_expiring(self):
+        async def plan(task, observations): return {'reply':'Qual dia?', 'status':'waiting_contact'}
+        self.runtime.planner=plan
+        await self.runtime.handle('1','meeting','unlimited-start')
+        self.repo.tasks['1']['expires_at']=0
+        self.assertIsNotNone(self.runtime._live(self.repo.tasks['1']))
+        self.assertEqual(self.repo.tasks['1']['status'],'waiting_contact')
+
+    async def test_groups_require_explicit_allowlist_before_classification(self):
+        group='120363123@g.us'
+        await self.runtime.handle(group,'meeting','group-default',is_group=True)
+        self.assertEqual(self.classifier.calls,0)
+        self.repo.intents[0].update(allow_groups=True)
+        await self.runtime.handle(group,'meeting','group-not-selected',is_group=True)
+        self.assertEqual(self.classifier.calls,0)
+        self.repo.intents[0]['groups']=[group]
+        await self.runtime.handle('120363999@g.us','meeting','another-group',is_group=True)
+        self.assertEqual(self.classifier.calls,0)
+        await self.runtime.handle(group,'meeting','selected-group',is_group=True)
+        self.assertEqual(self.classifier.calls,1)
+
+    async def test_instructions_use_planner_and_new_message_is_new_task(self):
+        self.repo.intents[0].update(action_type='text',response_text='  Olá!\nTexto cadastrado.  ')
+        async def plan(task, observations):
+            self.assertEqual(task['payload']['intent']['response_text'], '  Olá!\nTexto cadastrado.  ')
+            return {'reply':'Resposta gerada', 'status':'completed'}
+        self.runtime.planner=plan
+        await self.runtime.handle('1','meeting','a')
+        await self.runtime.handle('1','meeting','a')
+        self.assertEqual(self.repo.tasks['1']['status'],'completed')
+        self.assertEqual(self.sent,[('1','Resposta gerada')])
+        await self.runtime.handle('1','another request','b')
+        self.assertEqual(self.classifier.calls,2)
+        self.assertEqual(len(self.repo.tasks),2)
+        self.assertNotIn('another request',str(self.repo.tasks['1']['payload']['context']))
+
+    async def test_text_preserves_owner_approval_and_human_takeover(self):
+        self.repo.intents[0].update(action_type='text',response_text='Exato',policy='owner_approval')
+        await self.runtime.handle('1','meeting','a')
+        self.assertFalse(self.sent)
+        self.assertTrue(await self.runtime.approve('1'))
+        self.assertEqual(self.sent,[('1','feito')])
+        await self.runtime.handle('1','meeting','b')
+        self.runtime.owner_intervened('1')
+        self.assertFalse(await self.runtime.approve('2'))
+        self.assertEqual(len(self.sent),1)
+
+    async def test_text_contact_confirmation_and_uncertain_delivery(self):
+        self.repo.intents[0].update(action_type='text',response_text='Exato',policy='contact_confirmation')
+        await self.runtime.handle('1','meeting','a')
+        self.assertEqual(self.repo.tasks['1']['status'],'waiting_contact')
+        self.assertNotEqual(self.sent[0][1],'Exato')
+        await self.runtime.handle('1','sim','b')
+        self.assertEqual(self.repo.tasks['1']['status'],'completed')
+        self.assertEqual(self.sent[-1],('1','feito'))
+        self.repo.intents[0]['policy']='automatic'
+        async def uncertain(phone,text): raise TimeoutError()
+        self.runtime.send_reply=uncertain
+        await self.runtime.handle('1','meeting','c')
+        self.assertEqual(self.repo.tasks['2']['status'],'paused')
+        self.assertTrue(self.repo.tasks['2']['payload']['outcome_unknown'])
+        await self.runtime.handle('1','meeting','d')
+        self.assertEqual(len(self.repo.tasks),2)
+
+    async def test_plugin_runtime_rejects_forged_scope(self):
+        for owner in (None,'other'):
+            with self.subTest(owner=owner):
+                self.repo=Repo();self.runtime.repo=self.repo
+                self.repo.intents[0].update(action_type='plugin',action_plugin_id='calendar',tools=['create'])
+                calls=[]
+                self.handler._tool_executors={'create':(lambda *args: calls.append(1),owner)}
+                async def plan(task,obs): return {'tool':'create','args':{'hour':15}}
+                self.runtime.planner=plan
+                await self.runtime.handle('1','meeting',str(owner))
+                self.assertEqual(self.repo.tasks['1']['status'],'failed')
+                self.assertFalse(calls)
+
+    async def test_json_string_success_and_arbitrary_text_not_success(self):
+        for result,expected in [('{"ok":true}','completed'),('{"success":true}','completed'),
+                                ('feito','transferred'),('{"ok":"true"}','transferred')]:
+            with self.subTest(result=result):
+                self.repo=Repo();self.runtime.repo=self.repo
+                self.repo.intents[0]['tools']=['create']
+                self.handler._tool_executors={'create':(lambda ctx,args: result,'calendar')}
+                self.handler.intent_tool_metadata={'create':{'effect':'read'}}
+                self.handler._get_contact=lambda phone: phone
+                self.handler._make_tool_ctx=lambda contact,plugin: None
+                async def plan(task,obs):
+                    return {'reply':'feito','status':'completed'} if obs else {'tool':'create','args':{'hour':15}}
+                self.runtime.planner=plan
+                await self.runtime.handle('1','meeting',result)
+                self.assertEqual(self.repo.tasks['1']['status'],expected)
+
+    async def test_plugin_snapshot_does_not_expand_existing_task(self):
+        self.repo.intents[0].update(action_type='plugin',action_plugin_id='calendar',tools=['create'],policy='owner_approval')
+        await self.runtime.handle('1','meeting','a')
+        self.repo.intents[0]['tools'].append('new_tool')
+        self.assertEqual(self.runtime._live(self.repo.get_task('1'))['payload']['intent']['tools'],['create'])
+
+    async def test_detection_disabled_or_missing_stays_silent(self):
+        cases = [
+            {'intent_classifier': {'enabled': False}},
+            {},
+            {'intent_classifier': {}},
+            {'intent_mode': 'assisted'},
+            {'intent_mode': 'assisted', 'intent_classifier': {'enabled': False}},
+        ]
+        for index, settings in enumerate(cases):
+            with self.subTest(settings=settings):
+                self.settings.clear()
+                self.settings.update(settings)
+                await self.runtime.handle('1', 'hello', str(index))
+                self.assertEqual(self.classifier.calls, 0)
+                self.assertEqual(self.sent, [])
+                self.assertEqual(self.repo.tasks, {})
     async def test_complete_and_new_task_duplicate(self):
         await self.runtime.handle('1','meeting','a');await self.runtime.handle('1','meeting','a');await self.runtime.handle('1','another','b')
         self.assertEqual(len(self.repo.tasks),2);self.assertEqual(len(self.sent),2)
@@ -159,12 +270,20 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
     async def test_contact_cancels_pending(self):
         self.repo.intents[0]['policy']='owner_approval';await self.runtime.handle('1','meeting','a')
         await self.runtime.handle('1','cancelar','b');self.assertEqual(self.repo.tasks['1']['status'],'cancelled')
-    async def test_ambiguous_requires_owner(self):
+    async def test_ambiguous_stays_silent_even_with_legacy_owner_policy(self):
         self.repo.intents[0]['ambiguous_policy']='owner_approval'
         class Ambiguous:
             async def classify(self,*args): return Classification(candidate_id='meeting',confidence=.6,actionable=True,ambiguous=True)
         self.runtime.classifier=Ambiguous();await self.runtime.handle('1','meeting?','a')
-        self.assertEqual(self.repo.tasks['1']['status'],'waiting_owner');self.assertFalse(self.sent)
+        self.assertFalse(self.repo.tasks);self.assertFalse(self.sent)
+    async def test_low_confidence_never_requests_approval(self):
+        self.repo.intents[0]['ambiguous_policy']='owner_approval'
+        class LowConfidence:
+            async def classify(self,*args): return Classification(intent_id='meeting',confidence=.6,actionable=True)
+        self.runtime.classifier=LowConfidence()
+        await self.runtime.handle('1','meeting','low-confidence')
+        self.assertFalse(self.repo.tasks);self.assertFalse(self.sent)
+
     async def test_owner_during_classification_blocks_stale_task(self):
         entered=asyncio.Event();release=asyncio.Event()
         class Delayed:
