@@ -1,6 +1,10 @@
 {
-  "version": "0.3.1",
+  "version": "0.3.2",
   "changelog": [
+    {
+      "version": "0.3.2",
+      "description": "- Busca dentro da conversa e cartões de mensagens compartilhadas\n- Ordenação de contatos com não lidas e nome de documentos recebidos\n- Editor de intenções refinado e conversas temporárias de IA mais estáveis\n- Seleção em massa de contatos limitada à busca atual\n- Horário exibido nas mensagens de mídia"
+    },
     {
       "version": "0.3.1",
       "description": "- Seleção de cinco classificadores Decisions confirmados pelo proxy Techify, reutilizando a credencial Techify já configurada\n- Decider Flash V1.2, Decider V1.2, Jev 1.14, Gemini Decision 1 e GPT-6 Luna Decisions com catálogo autenticado e disponibilidade explícita\n- API Decisions dedicada, sem chamar esses modelos no chat/completions e sem fallback automático\n- Configurações legadas preservadas; credenciais não são compartilhadas entre provedores; teste bloqueado até salvar a seleção"
