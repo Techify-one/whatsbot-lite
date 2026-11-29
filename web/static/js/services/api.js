@@ -93,22 +93,43 @@ export async function setupKeyStatus() {
 }
 
 // ── Sandbox ────────────────────────────────────────────────────────
+// The Sandbox plays a WhatsApp customer. What it "sends" goes to the SAME
+// webhook GOWA calls (/api/webhook), in GOWA's payload shape; what the business
+// sends back arrives over the WebSocket as `sandbox_event`.
 
-export async function sandboxSend(phone, message) {
-  return request('POST', '/api/sandbox/send', { phone, message });
+export async function sandboxSession(phone, force = false) {
+  return request('POST', '/api/sandbox/session', { phone, force });
+}
+
+export async function sandboxRelease(phone) {
+  return request('POST', '/api/sandbox/release', { phone });
+}
+
+export async function sandboxHistory(phone) {
+  return request('GET', `/api/sandbox/history?phone=${encodeURIComponent(phone)}`);
+}
+
+// AI switch that only applies to numbers simulated by the Sandbox.
+export async function sandboxSetAutoReply(enabled) {
+  return request('PUT', '/api/sandbox/settings', { auto_reply: !!enabled });
 }
 
 export async function sandboxClear(phone) {
   return request('POST', '/api/sandbox/clear', { phone: phone || '' });
 }
 
-async function _sandboxUpload(path, fields) {
+// Same request GOWA makes for every WhatsApp event.
+export async function sandboxWebhook(event, payload) {
+  return request('POST', '/api/webhook', { event, payload });
+}
+
+// Stores a customer file in statics/media (like GOWA's auto-download).
+export async function sandboxUpload(phone, kind, file) {
   const form = new FormData();
-  for (const [key, value] of Object.entries(fields)) {
-    if (value instanceof Blob) form.append(key, value, value.name || 'file');
-    else form.append(key, value ?? '');
-  }
-  const res = await fetch(`${BASE}${path}`, {
+  form.append('phone', phone);
+  form.append('kind', kind);
+  form.append('file', file, file.name || 'arquivo');
+  const res = await fetch(`${BASE}/api/sandbox/upload`, {
     method: 'POST',
     headers: _authHeaders(),
     body: form,
@@ -118,20 +139,7 @@ async function _sandboxUpload(path, fields) {
     window.dispatchEvent(new Event('whatsbot:unauthorized'));
     return { ok: false, error: 'Não autenticado.' };
   }
-  return res.json();
-}
-
-export async function sandboxSendImage(phone, file, caption = '') {
-  return _sandboxUpload('/api/sandbox/send-image', { phone, caption, image: file });
-}
-
-export async function sandboxSendAudio(phone, blob, filename = 'voice.ogg') {
-  const named = blob instanceof File ? blob : new File([blob], filename, { type: blob.type || 'audio/ogg' });
-  return _sandboxUpload('/api/sandbox/send-audio', { phone, audio: named });
-}
-
-export async function sandboxSendDocument(phone, file, caption = '') {
-  return _sandboxUpload('/api/sandbox/send-document', { phone, caption, document: file });
+  try { return await res.json(); } catch (_) { return { ok: false, error: `HTTP ${res.status}` }; }
 }
 
 // ── Contacts ──────────────────────────────────────────────────────

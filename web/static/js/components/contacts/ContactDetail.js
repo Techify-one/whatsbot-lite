@@ -15,7 +15,7 @@ import { MessageContextMenu, CopyIcon, TrashIcon, ReplyIcon, ImproveIcon, copyTo
 import { EmojiPicker } from './EmojiPicker.js';
 import { Slot } from '../../plugins/slots.js';
 import { SystemMessageCard } from './SystemMessageCard.js';
-import { IntentAiBadge } from './IntentAiBadge.js';
+import { DEFAULT_PRIVACY, contactLabels, groupTitle, memberLabel } from '../../utils/privacy.js';
 import { CARD_VARIANTS, cardStateKey, mediaCaptionOf, isAiContentLabel } from '../../services/messageView.js';
 
 const html = htm.bind(h);
@@ -35,7 +35,10 @@ function myReaction(message) {
 
 // ── Contact Detail (WhatsApp Web chat panel) ─────────────────────
 
-export function ContactDetail({ phone, onBack, messages, info, contact, onAvatarClick, contactTyping, setContactData, globalTags, groupParticipantsChanged = null, sandbox = false, api = null, scrollToMsg = null, onScrolledToMsg = null, onOpenParticipant = null, loadingOlder = false, loadingNewer = false, onLoadOlder = null, onLoadNewer = null, onJumpToMessage = null, onSearchConversation = null, onJumpToLatest = null }) {
+export function ContactDetail({ phone, onBack, messages, info, contact, onAvatarClick, contactTyping, setContactData, globalTags, groupParticipantsChanged = null, sandbox = false, api = null, scrollToMsg = null, onScrolledToMsg = null, onOpenParticipant = null, loadingOlder = false, loadingNewer = false, onLoadOlder = null, onLoadNewer = null, onJumpToMessage = null, onSearchConversation = null, onJumpToLatest = null, privacy = DEFAULT_PRIVACY }) {
+  // Screen privacy (Painel → Agente → Privacidade na tela). The sandbox has no
+  // real contact, so it always shows its labels as they are.
+  const shownPrivacy = sandbox ? DEFAULT_PRIVACY : (privacy || DEFAULT_PRIVACY);
   // Effective send API. Sandbox injects local (no-GOWA) endpoints; the contact
   // chat uses the real ones.
   const _api = {
@@ -340,6 +343,12 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
     return m.name || m.phone || m.lid || '';
   }
 
+  // What the @mention menu SHOWS for a member. The inserted text still uses
+  // mentionLabel(), so the mention keeps resolving to the real person.
+  function shownMentionLabel(m) {
+    return memberLabel(m.name, m.phone || m.lid, shownPrivacy);
+  }
+
   // Build the @mention candidate list for a typed query (pure; used by render + keys).
   // The special "todos" entry maps to @todos (mention everyone).
   function getMentionCandidates(query) {
@@ -522,11 +531,11 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
     }
     const fromMe = sandbox ? qIsUser : !qIsUser;
     const dn = isGroupChat
-      ? (contact.group_name || phone)
-      : (info && info.name ? info.name.replace(/^~/, '') : phone);
+      ? groupTitle(contact.group_name, phone, shownPrivacy)
+      : contactLabels(info && info.name, phone, shownPrivacy).title;
     const senderLabel = sandbox
       ? (qIsUser ? 'Você' : 'IA')
-      : (qIsUser ? (qSender || dn) : (qmsg.status === 'operator' ? 'Manual' : 'IA'));
+      : (qIsUser ? (qSender ? memberLabel(qSender, '', shownPrivacy) : dn) : (qmsg.status === 'operator' ? 'Manual' : 'IA'));
     const senderColor = qIsUser ? '#1f7aec' : (qmsg.status === 'operator' ? '#b45309' : '#047857');
     return { senderLabel, senderColor, fromMe, snippet: (text || '').replace(/\s+/g, ' ').slice(0, 140) };
   }
@@ -1045,8 +1054,9 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
   const isGroup = contact && contact.is_group;
   const canSend = contact ? (contact.can_send !== false) : true;
   const rawName = info && info.name;
-  const isAutoName = !isGroup && rawName && rawName.startsWith('~');
-  const displayName = isGroup ? (contact.group_name || phone) : (rawName ? rawName.replace(/^~/, '') : phone);
+  const labels = contactLabels(rawName, phone, shownPrivacy);
+  const isAutoName = !isGroup && rawName && rawName.startsWith('~') && labels.nameShown;
+  const displayName = isGroup ? groupTitle(contact.group_name, phone, shownPrivacy) : labels.title;
   const hasText = input.trim().length > 0;
 
   return html`
@@ -1070,7 +1080,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
         </div>
         <div class="flex-1 min-w-0 cursor-pointer" onClick=${onAvatarClick}>
           <div class="text-wa-text text-[16px] leading-tight truncate flex items-center gap-[6px]">
-            <span class="truncate">${displayName}</span>${!sandbox && html`<${IntentAiBadge} contact=${contact} />`}${isAutoName ? html`<span class="text-[10px] font-semibold text-blue-400 bg-blue-500/15 rounded px-[5px] py-[1px] shrink-0" title="Nome obtido do WhatsApp">WA</span>` : null}${contact && contact.tags && contact.tags.length > 0 ? contact.tags.map(tagName => {
+            <span class="truncate">${displayName}</span>${contact && contact.is_sandbox ? html`<a href="/sandbox" onClick=${(e) => e.stopPropagation()} class="text-[10px] font-semibold text-amber-700 bg-amber-100 rounded px-[5px] py-[1px] shrink-0 no-underline" title="Número simulado pela tela Sandbox: o que for enviado aqui vai para o Sandbox, não para o WhatsApp">SANDBOX</a>` : null}${isAutoName ? html`<span class="text-[10px] font-semibold text-blue-400 bg-blue-500/15 rounded px-[5px] py-[1px] shrink-0" title="Nome obtido do WhatsApp">WA</span>` : null}${contact && contact.tags && contact.tags.length > 0 ? contact.tags.map(tagName => {
               const tagInfo = globalTags && globalTags[tagName];
               const color = tagInfo ? tagInfo.color : '#6b7280';
               return html`<span
@@ -1082,7 +1092,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
           ${contactTyping
             ? html`<div class="text-wa-teal text-[13px] leading-tight">${contactTyping === 'audio' ? 'gravando áudio...' : 'digitando...'}</div>`
             : isGroup ? html`<div class="text-wa-secondary text-[13px] leading-tight">Grupo</div>`
-            : info && info.name ? html`<div class="text-wa-secondary text-[13px] leading-tight">${phone}</div>` : null
+            : labels.subtitle ? html`<div class="text-wa-secondary text-[13px] leading-tight">${labels.subtitle}</div>` : null
           }
         </div>
         <!-- Header actions leave room for the fixed gear button. -->
@@ -1172,7 +1182,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
               }
 
               if (isSystemNotice) {
-                const isIntentNotice = /^(?:Intenção detectada:|IA temporária (?:ativada|desativada))/.test(m.content || '');
+                const isIntentNotice = /^(?:Intenção detectada:|IA (?:ativada|desativada) automaticamente)/.test(m.content || '');
                 return [dateSeparator, html`
                   <div key=${msgKey(m, i)} data-mid=${m._id} class="flex justify-center mt-[4px]">
                     <div class=${'max-w-[75%] rounded-[7.5px] px-[10px] pt-[5px] pb-[6px] text-[12.5px] leading-[17px] whitespace-pre-wrap relative' + (isIntentNotice ? '' : ' bg-wa-panel text-wa-text border border-wa-border')}
@@ -1261,7 +1271,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
               const isFromMe = sandbox ? isUser : !isUser;
               const senderLabel = sandbox
                 ? (isUser ? 'Você' : 'IA')
-                : (isUser ? (groupSender || displayName) : (isOperator ? 'Manual' : 'IA'));
+                : (isUser ? (groupSender ? memberLabel(groupSender, '', shownPrivacy) : displayName) : (isOperator ? 'Manual' : 'IA'));
               const senderColor = isUser ? '#1f7aec' : (isOperator ? '#b45309' : '#047857');
               // A group sender matching a roster member becomes clickable. Only BR
               // numbers (55…): the start-chat flow prefixes 55 to anything else,
@@ -1683,10 +1693,10 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                       class="w-full text-left px-[12px] py-[7px] text-[14px] flex items-center gap-[8px] ${i === sel ? 'bg-wa-hover' : ''} hover:bg-wa-hover"
                     >
                       <span class="w-[26px] h-[26px] rounded-full flex items-center justify-center text-[12px] shrink-0 ${c.special ? 'bg-wa-teal text-white' : 'bg-wa-border text-wa-text'}">
-                        ${c.special ? '@' : (mentionLabel(c) || '?').slice(0, 1).toUpperCase()}
+                        ${c.special ? '@' : (shownMentionLabel(c) || '?').slice(0, 1).toUpperCase()}
                       </span>
                       <span class="text-wa-text truncate">
-                        ${c.special ? 'todos — todos os membros' : mentionLabel(c)}
+                        ${c.special ? 'todos — todos os membros' : shownMentionLabel(c)}
                         ${(!c.special && c.is_admin) ? html`<span class="ml-[6px] text-[11px] text-wa-secondary">admin</span>` : ''}
                       </span>
                     </button>

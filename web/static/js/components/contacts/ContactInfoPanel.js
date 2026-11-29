@@ -4,6 +4,7 @@ import htm from 'htm';
 import { updateContactInfo, updateContactTags, createTag } from '../../services/api.js';
 import { CloseIcon, DefaultAvatar, GroupAvatar, TrashIcon, PlusIcon } from './icons.js';
 import { avatarUrl } from './utils.js';
+import { DEFAULT_PRIVACY, contactLabels, groupTitle } from '../../utils/privacy.js';
 
 const html = htm.bind(h);
 
@@ -14,7 +15,7 @@ const TAG_COLORS = [
 
 // ── Contact Info Panel (WhatsApp Web style slide-in) ─────────────
 
-export function ContactInfoPanel({ phone, info, contactTags, globalTags, onGlobalTagsChange, isGroup, groupName, avatarV, onClose, onSave }) {
+export function ContactInfoPanel({ phone, info, contactTags, globalTags, onGlobalTagsChange, isGroup, groupName, avatarV, onClose, onSave, privacy = DEFAULT_PRIVACY }) {
   const [form, setForm] = useState({ name: '', email: '', profession: '', company: '', address: '', observations: [] });
   const [tags, setTags] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -53,6 +54,10 @@ export function ContactInfoPanel({ phone, info, contactTags, globalTags, onGloba
     if (showTagDropdown) document.addEventListener('mousedown', handleClick);
     return () => document.removeEventListener('mousedown', handleClick);
   }, [showTagDropdown]);
+
+  // Heading under the photo follows the screen-privacy setting. The edit
+  // fields below keep the real data: they are what the operator saves.
+  const panelLabels = contactLabels(form.name, phone, privacy);
 
   function setField(key, value) {
     setForm(prev => ({ ...prev, [key]: value }));
@@ -152,10 +157,10 @@ export function ContactInfoPanel({ phone, info, contactTags, globalTags, onGloba
                 : html`<${DefaultAvatar} size=${200} avatarUrl=${avatarUrl(phone, avatarV)} />`
               }
             </div>
-            <div class="text-wa-text text-[22px] font-light">${isGroup ? (groupName || phone) : (form.name || phone)}</div>
+            <div class="text-wa-text text-[22px] font-light">${isGroup ? groupTitle(groupName, phone, privacy) : panelLabels.title}</div>
             ${isGroup
               ? html`<div class="text-wa-secondary text-[14px] mt-0.5">Grupo</div>`
-              : form.name ? html`<div class="text-wa-secondary text-[14px] mt-0.5">${phone}</div>` : null}
+              : panelLabels.subtitle ? html`<div class="text-wa-secondary text-[14px] mt-0.5">${panelLabels.subtitle}</div>` : null}
           </div>
 
           <!-- Fields -->

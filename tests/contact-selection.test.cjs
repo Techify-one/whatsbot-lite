@@ -17,11 +17,20 @@ function harness() {
     setSearch(value) { context.search = value; }, setCheckPhoneError() {},
     requests: [],
     getContacts(q, archived) { return new Promise(resolve => context.requests.push({ q, archived, resolve })); },
+    // Unread-only filter added to Contacts.js (selection follows the visible list).
+    unreadOnly: false,
+    filterUnreadContacts(list, unreadOnly) {
+      return unreadOnly ? list.filter(c => c.unread_count > 0 || c.unread_ai_count > 0 || c.has_unread_mention) : list;
+    },
   };
   vm.createContext(context);
   for (const name of ['toggleSelect', 'selectAllContacts', 'handleSearchChange', 'fetchContacts']) {
     const start = source.indexOf(`  const ${name} = useCallback(`);
-    const end = source.indexOf('\n  }, []);', start) + '\n  }, []);'.length;
+    // The callback ends at its dependency list: `}, []);` or `}, [deps]);`.
+    const tail = /\n  \}, \[[^\]]*\]\);/g;
+    tail.lastIndex = start;
+    const match = tail.exec(source);
+    const end = match ? match.index + match[0].length : -1;
     assert.ok(start > 0 && end > start, name);
     vm.runInContext(source.slice(start, end).replace(`const ${name}`, `globalThis.${name}`), context);
   }
@@ -69,4 +78,13 @@ test('failed requests never mark the new filter as ready for select all', async 
   ctx.requests[0].resolve({ ok: false });
   await flush(); ctx.selectAllContacts();
   assert.equal(ctx.selectedPhones.length, 0);
+});
+
+test('select all respects the unread-only filter', () => {
+  const ctx = harness();
+  ctx.loadedFilterKeyRef.current = ctx.filterKeyRef.current;
+  ctx.unreadOnly = true;
+  ctx.contactsRef.current = [{ phone: '1', unread_count: 2 }, { phone: '2', unread_count: 0 }, { phone: '3', has_unread_mention: true }];
+  ctx.selectAllContacts();
+  assert.deepEqual([...ctx.selectedPhones], ['1', '3']);
 });

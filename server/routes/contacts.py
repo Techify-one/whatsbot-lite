@@ -15,7 +15,6 @@ from server import file_manager, media_policy
 from server.avatars import avatar_version, refresh_and_broadcast
 from server.helpers import _ok, _err, parse_split_reply
 from plugins.events import emit as emit_event, apply_filter, emit_with_filter
-from server.routes.sandbox import SANDBOX_CONTACT_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -37,10 +36,6 @@ DEFAULT_PAGE_LIMIT = 100
 MAX_PAGE_LIMIT = 300
 
 
-def _is_sandbox_contact(phone: str) -> bool:
-    """True when the contact is a sandbox/test number — operator sends to it
-    must stay local (a real GOWA send would fail: the number isn't on WhatsApp)."""
-    return bool(config_repo.get(f"{SANDBOX_CONTACT_PREFIX}{phone}"))
 
 
 def _normalize_br_phone(raw: str) -> str | None:
@@ -66,6 +61,11 @@ def register_routes(app, deps):
     statics_senditems_dir = deps.statics_senditems_dir
     statics_media_dir = deps.statics_media_dir
     _download_lock = asyncio.Lock()  # serialises the Baixar button, see download_message_media
+
+    def _is_sandbox_number(phone: str) -> bool:
+        """True for a number simulated by the Sandbox screen (see gowa/sandbox.py)."""
+        check = getattr(gowa_client, "is_sandbox", None)
+        return callable(check) and check(phone) is True
 
     async def _send_read_receipts(phone: str, msg_ids: list[str]):
         """Send read receipts to GOWA in background (best-effort)."""
@@ -319,6 +319,7 @@ def register_routes(app, deps):
         # background; if the photo changed, an `avatar_updated` WS event updates
         # it live. Include the current version for immediate cache-busting.
         data["avatar_v"] = avatar_version(settings, phone)
+        data["is_sandbox"] = await asyncio.to_thread(_is_sandbox_number, phone)
         asyncio.create_task(refresh_and_broadcast(deps, phone))
         return _ok(data)
 
@@ -448,24 +449,6 @@ def register_routes(app, deps):
             return _err("Mensagem bloqueada por plugin.", status=400)
         message = filtered
 
-        # Sandbox/test contact — never goes over GOWA (the number isn't real).
-        # Persist the operator message locally and broadcast it, no error.
-        if await asyncio.to_thread(_is_sandbox_contact, phone):
-            msg_data = await asyncio.to_thread(
-                agent_handler.save_operator_message, phone, message, status="operator",
-                reply_to_msg_id=reply_to,
-            )
-            await ws_manager.broadcast("new_message", {"phone": phone, "message": msg_data})
-            await emit_with_filter("message.sent", {
-                "phone": phone, "text": message, "msg_id": None,
-                "media_type": None, "media_path": None,
-                "source": "operator", "status": "operator",
-                "reply_to_msg_id": reply_to,
-                "ts": time.time(),
-            })
-            logger.info("[Send] Sandbox contact %s — message saved locally (no GOWA)", phone)
-            return _ok({"message": "Mensagem enviada.", "msg_id": None})
-
         # Resolve @Name / @todos -> real mentions for group targets. `message`
         # (friendly @Name) is saved/shown; `send_text` (inline @<number>) +
         # mentions go on the wire.
@@ -557,8 +540,6 @@ def register_routes(app, deps):
         if not msg_id and not db_id:
             return _err("É necessário msg_id ou db_id.")
 
-        is_sandbox = await asyncio.to_thread(_is_sandbox_contact, phone)
-
         if scope == "all":
             if not msg_id:
                 return _err("Apagar para todos exige uma mensagem já enviada ao WhatsApp.", status=400)
@@ -566,8 +547,7 @@ def register_routes(app, deps):
             msg = await asyncio.to_thread(message_repo.get_by_msg_id, msg_id)
             if msg and msg.get("role") == "user":
                 return _err("Só é possível apagar para todos as suas próprias mensagens.", status=400)
-            if not is_sandbox:
-                await asyncio.to_thread(gowa_client.revoke_message, msg_id, phone)
+            await asyncio.to_thread(gowa_client.revoke_message, msg_id, phone)
             await asyncio.to_thread(message_repo.mark_revoked, msg_id, "all")
             await ws_manager.broadcast("message_revoked", {"phone": phone, "msg_id": msg_id})
             await emit_with_filter("message.revoked", {
@@ -584,8 +564,7 @@ def register_routes(app, deps):
         if msg_id:
             msg = await asyncio.to_thread(message_repo.get_by_msg_id, msg_id)
             was_from_me = (msg or {}).get("role") != "user"
-            if not is_sandbox:
-                await asyncio.to_thread(gowa_client.delete_message, msg_id, phone)
+            await asyncio.to_thread(gowa_client.delete_message, msg_id, phone)
             await asyncio.to_thread(message_repo.mark_revoked, msg_id, "me")
         if db_id:
             await asyncio.to_thread(message_repo.mark_revoked_by_id, int(db_id), "me")
@@ -607,7 +586,7 @@ def register_routes(app, deps):
         media-retry, so an old message can answer "not available anymore". Never
         retried automatically; one click is one attempt.
         """
-        if await asyncio.to_thread(_is_sandbox_contact, phone):
+        if await asyncio.to_thread(_is_sandbox_number, phone):
             return _err("Esta é uma conversa de teste: não há arquivo no WhatsApp.", status=400)
         contact_row = await asyncio.to_thread(contact_repo.get_by_phone, phone)
         if not contact_row:
@@ -672,8 +651,7 @@ def register_routes(app, deps):
         if not msg_id:
             return _err("msg_id é obrigatório.")
 
-        if not await asyncio.to_thread(_is_sandbox_contact, phone):
-            await asyncio.to_thread(gowa_client.react_to_message, msg_id, phone, emoji)
+        await asyncio.to_thread(gowa_client.react_to_message, msg_id, phone, emoji)
         reactions = await asyncio.to_thread(message_repo.set_reaction, msg_id, emoji, "me")
         if reactions is None:
             return _err("Mensagem não encontrada.", status=404)
@@ -981,11 +959,8 @@ def register_routes(app, deps):
         dest.write_bytes(content)
 
         send_result = None
-        # Sandbox/test contact — keep the image local, never hit GOWA.
-        is_sandbox = await asyncio.to_thread(_is_sandbox_contact, phone)
         try:
-            if not is_sandbox:
-                send_result = await asyncio.to_thread(gowa_client.send_image, phone, str(dest), caption)
+            send_result = await asyncio.to_thread(gowa_client.send_image, phone, str(dest), caption)
         except GOWASendError as e:
             logger.error("[Send] Failed to send image to %s: %s", phone, e)
             await ws_manager.broadcast("new_message", {
@@ -1054,11 +1029,8 @@ def register_routes(app, deps):
         dest.write_bytes(content)
 
         send_result = None
-        # Sandbox/test contact — keep the audio local, never hit GOWA.
-        is_sandbox = await asyncio.to_thread(_is_sandbox_contact, phone)
         try:
-            if not is_sandbox:
-                send_result = await asyncio.to_thread(gowa_client.send_audio, phone, str(dest))
+            send_result = await asyncio.to_thread(gowa_client.send_audio, phone, str(dest))
         except GOWASendError as e:
             logger.error("[Send] Failed to send audio to %s: %s", phone, e)
             await ws_manager.broadcast("new_message", {
@@ -1130,12 +1102,10 @@ def register_routes(app, deps):
         dest.write_bytes(content)
 
         send_result = None
-        is_sandbox = await asyncio.to_thread(_is_sandbox_contact, phone)
         try:
-            if not is_sandbox:
-                send_result = await asyncio.to_thread(
-                    gowa_client.send_file, phone, str(dest), caption, safe_name
-                )
+            send_result = await asyncio.to_thread(
+                gowa_client.send_file, phone, str(dest), caption, safe_name
+            )
         except GOWASendError as e:
             logger.error("[Send] Failed to send document to %s: %s", phone, e)
             await ws_manager.broadcast("new_message", {

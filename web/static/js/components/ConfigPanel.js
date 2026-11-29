@@ -34,6 +34,9 @@ const PANEL_TARGET_TABS = {
   'transfer-alert': 'agent',
   'low-balance': 'agent',
   'mark-conversations': 'agent',
+  privacy: 'agent',
+  'privacy-names': 'agent',
+  'privacy-numbers': 'agent',
   'modelos-midia': 'models',
   'api-models': 'models',
   'api-key': 'models',
@@ -133,6 +136,19 @@ const REACTIVATION_VALUE_HINT = {
   days: 'dias',
 };
 
+// Screen privacy (utils/privacy.js). Display only: data stays complete.
+const PRIVACY_NAME_OPTIONS = [
+  { id: 'full', label: 'Mostrar o nome completo' },
+  { id: 'first', label: 'Mostrar só o primeiro nome' },
+  { id: 'hidden', label: 'Ocultar o nome' },
+];
+
+const PRIVACY_PHONE_OPTIONS = [
+  { id: 'full', label: 'Mostrar o número completo' },
+  { id: 'last4', label: 'Mostrar só os 4 últimos dígitos' },
+  { id: 'hidden', label: 'Ocultar o número' },
+];
+
 const DEFAULT_AUTODOWNLOAD = {
   audio: { individual: true, group: true },
   image: { individual: false, group: false },
@@ -179,6 +195,8 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
   const [reactLastSender, setReactLastSender] = useState('both');
   const [reactIncludeGroupsArchived, setReactIncludeGroupsArchived] = useState(false);
   const [mediaAutodownload, setMediaAutodownload] = useState(DEFAULT_AUTODOWNLOAD);
+  const [privacyName, setPrivacyName] = useState('full');
+  const [privacyPhone, setPrivacyPhone] = useState('full');
   const [testing, setTesting] = useState(false);
   const [webPassword, setWebPassword] = useState('');
   const [webPasswordConfirm, setWebPasswordConfirm] = useState('');
@@ -246,6 +264,8 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
       setReactLastSender(config.ai_reactivation_last_sender ?? 'both');
       setReactIncludeGroupsArchived(config.ai_reactivation_include_groups_archived ?? false);
       setMediaAutodownload({ ...DEFAULT_AUTODOWNLOAD, ...(config.media_autodownload || {}) });
+      setPrivacyName(config.privacy_name_display ?? 'full');
+      setPrivacyPhone(config.privacy_phone_display ?? 'full');
     }
   }, [config]);
 
@@ -420,6 +440,8 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
       // The schedule is read in the zone of whoever saved it, not the server's.
       ai_reactivation_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
       media_autodownload: mediaAutodownload,
+      privacy_name_display: privacyName,
+      privacy_phone_display: privacyPhone,
     };
     // Only include api_key if user typed a new one
     if (apiKey.trim()) {
@@ -1036,6 +1058,45 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
             </div>
           `}
         </div>
+      <//>
+
+      <!-- Section: Privacidade na tela -->
+      <${Section} id="privacy" title="Privacidade na tela" active=${activeTab === 'agent'}>
+        <span class="text-xs text-wa-secondary -mt-2">
+          Útil para gravar vídeos ou compartilhar a tela. Vale para a lista de conversas, o topo da conversa aberta,
+          os dados do contato e a pesquisa. Só muda o que aparece no painel: nada é apagado e a pesquisa continua funcionando.
+        </span>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div id="privacy-names" class="flex flex-col gap-2 p-3 bg-wa-panel rounded-lg border border-wa-border scroll-mt-4">
+            <label for="privacy-name-select" class="text-sm font-semibold text-wa-text">Nomes dos contatos</label>
+            <select
+              id="privacy-name-select"
+              value=${privacyName}
+              onChange=${(e) => setPrivacyName(e.target.value)}
+              class="wa-field w-full px-3 py-2 rounded-lg text-sm border border-wa-border focus:border-wa-teal focus:outline-none"
+            >
+              ${PRIVACY_NAME_OPTIONS.map((opt) => html`<option key=${opt.id} value=${opt.id}>${opt.label}</option>`)}
+            </select>
+            <span class="text-xs text-wa-secondary">Exemplo: ${privacyName === 'full' ? 'Maria Souza Lima' : privacyName === 'first' ? 'Maria' : 'nome não aparece'}</span>
+          </div>
+          <div id="privacy-numbers" class="flex flex-col gap-2 p-3 bg-wa-panel rounded-lg border border-wa-border scroll-mt-4">
+            <label for="privacy-phone-select" class="text-sm font-semibold text-wa-text">Números dos contatos</label>
+            <select
+              id="privacy-phone-select"
+              value=${privacyPhone}
+              onChange=${(e) => setPrivacyPhone(e.target.value)}
+              class="wa-field w-full px-3 py-2 rounded-lg text-sm border border-wa-border focus:border-wa-teal focus:outline-none"
+            >
+              ${PRIVACY_PHONE_OPTIONS.map((opt) => html`<option key=${opt.id} value=${opt.id}>${opt.label}</option>`)}
+            </select>
+            <span class="text-xs text-wa-secondary">Exemplo: ${privacyPhone === 'full' ? '5585912345678' : privacyPhone === 'last4' ? '•••• 5678' : 'número não aparece'}</span>
+          </div>
+        </div>
+        ${privacyName === 'hidden' && privacyPhone === 'hidden' ? html`
+          <span class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">
+            Com nome e número ocultos, as conversas aparecem como “Contato oculto”. Use a foto e a última mensagem para reconhecer cada uma.
+          </span>
+        ` : null}
       <//>
 
       <!-- Section: Avancado -->

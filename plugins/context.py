@@ -81,7 +81,6 @@ def send_whatsapp_message(
     if _gowa_client is None or _agent_handler is None:
         raise RuntimeError("WhatsApp indisponível: runtime do plugin não inicializado")
 
-    from db.repositories import config_repo
     from gowa.client import extract_msg_id
     from plugins.events import apply_filter_sync, emit_with_filter_sync
 
@@ -93,12 +92,13 @@ def send_whatsapp_message(
         raise RuntimeError("mensagem bloqueada por plugin")
     text = str(filtered)
 
-    sandbox = bool(config_repo.get(f"sandbox_contact.{phone}"))
-    response = None
-    if not sandbox:
-        response = _gowa_client.send_message(
-            phone, text, mentions=mentions, reply_message_id=reply_message_id,
-        )
+    # The runtime client routes sandbox numbers to the Sandbox screen itself
+    # (gowa/sandbox.py), so plugins use one path for real and simulated chats.
+    check = getattr(_gowa_client, "is_sandbox", None)
+    sandbox = callable(check) and check(phone) is True
+    response = _gowa_client.send_message(
+        phone, text, mentions=mentions, reply_message_id=reply_message_id,
+    )
     msg_id = extract_msg_id(response)
     message = _agent_handler.save_assistant_message(
         phone, text, msg_id=msg_id, status="sent",

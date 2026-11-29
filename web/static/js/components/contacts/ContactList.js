@@ -3,8 +3,8 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { SearchIcon, DefaultAvatar, GroupAvatar, SingleCheckIcon, DoubleCheckIcon, ClockIcon, ArchiveIcon } from './icons.js';
 import { formatTime, avatarUrl, formatPhoneDisplay } from './utils.js';
+import { DEFAULT_PRIVACY, contactLabels, groupTitle, maskPhone } from '../../utils/privacy.js';
 import { TagPicker } from './TagPicker.js';
-import { IntentAiBadge } from './IntentAiBadge.js';
 
 const html = htm.bind(h);
 
@@ -61,8 +61,8 @@ function highlightParts(text, query) {
 
 // ── Contact List (WhatsApp Web sidebar) ──────────────────────────
 
-export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, search, onSearchChange, selected, onSelect, onContextMenu, typingState, showArchived, onToggleArchived, globalTags, onStartConversation, checkingPhone, checkPhoneError, wsConnected, autoReply, intentDetection, onToggleAutoReply,
-  selectionMode, selectedPhones, onEnterSelection, onExitSelection, onToggleSelect, onSelectAll, onClearSelection, onBulkAI, onBulkArchive, onBulkTag, onBulkRemoveAllTags, onBulkPin, onBulkMarkRead, onBulkMarkUnread, onCreateTag, conversationSearch = null, searchContact = null, onSearchResult = null, onSearchBack = null }) {
+export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, search, onSearchChange, selected, onSelect, onContextMenu, typingState, showArchived, onToggleArchived, globalTags, onStartConversation, checkingPhone, checkPhoneError, wsConnected, autoReply, onToggleAutoReply,
+  selectionMode, selectedPhones, onEnterSelection, onExitSelection, onToggleSelect, onSelectAll, onClearSelection, onBulkAI, onBulkArchive, onBulkTag, onBulkRemoveAllTags, onBulkPin, onBulkMarkRead, onBulkMarkUnread, onCreateTag, conversationSearch = null, searchContact = null, onSearchResult = null, onSearchBack = null, privacy = DEFAULT_PRIVACY }) {
   const headerBg = wsConnected === false ? 'bg-[#6b2c2c]' : showArchived ? 'bg-[#2a3942]' : 'bg-wa-teal';
   const selCount = (selectedPhones || []).length;
   const selectedSet = new Set(selectedPhones || []);
@@ -80,8 +80,16 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
   const menuRef = useRef(null);
   const searchInput = useRef(null);
   const scopeName = searchContact?.is_group
-    ? (searchContact.group_name || conversationSearch?.phone)
-    : (searchContact?.info?.name || searchContact?.name || conversationSearch?.phone || '').replace(/^~/, '');
+    ? groupTitle(searchContact.group_name, conversationSearch?.phone, privacy)
+    : contactLabels(searchContact?.info?.name || searchContact?.name, conversationSearch?.phone, privacy).title;
+  // Number typed in the search box, as shown on the "start conversation" button.
+  const shownSearchPhone = (digits) => (privacy.phone === 'full'
+    ? formatPhoneDisplay(digits)
+    : (maskPhone(digits, privacy.phone) || 'este número'));
+  // A number typed in the search box would show on a recording too: with
+  // numbers hidden or partial, it is drawn as dots (the search still works).
+  const maskTypedPhone = privacy.phone !== 'full' && !conversationSearch
+    && /^[+\d\s().-]+$/.test(search || '') && (search || '').replace(/\D/g, '').length >= 4;
   const scopeAvatar = avatarUrl(conversationSearch?.phone, searchContact?.avatar_v);
   useEffect(() => {
     if (conversationSearch?.visible) searchInput.current?.focus();
@@ -253,7 +261,7 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
             title=${autoReply ? 'IA ativada globalmente — clique para desativar' : 'IA desativada globalmente — clique para ativar'}
           >
             <span class="inline-block w-[6px] h-[6px] rounded-full ${autoReply ? 'bg-green-400' : 'bg-red-400'}"></span>
-            ${intentDetection ? 'IA por intenções' : autoReply ? 'IA geral ativada' : 'IA geral desativada'}
+            ${autoReply ? 'IA Ativada' : 'IA Desativada'}
           </button>
         </div>
         <div class="flex items-center gap-2">
@@ -297,6 +305,7 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
             placeholder=${conversationSearch ? 'Pesquisar nesta conversa' : 'Pesquisar ou começar uma nova conversa'}
             value=${search}
             onInput=${(e) => onSearchChange(e.target.value)}
+            style=${maskTypedPhone ? '-webkit-text-security: disc; text-security: disc;' : undefined}
             class="bg-transparent border-none outline-none text-wa-text text-[14px] w-full min-w-0 placeholder-wa-secondary"
           />
           ${!conversationSearch && html`<button
@@ -370,7 +379,7 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
                             onClick=${() => onStartConversation(normalizePhone(search))}
                             class="mt-2 px-4 py-[6px] bg-wa-teal/10 text-wa-teal text-[13px] rounded-lg hover:bg-wa-teal/20 transition-colors cursor-pointer border border-wa-teal/30"
                           >
-                            Iniciar conversa com ${formatPhoneDisplay(normalizePhone(search))}
+                            Iniciar conversa com ${shownSearchPhone(normalizePhone(search))}
                           </button>`
                     }
                   </div>
@@ -412,8 +421,10 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
                   <div class="flex-1 min-w-0 border-b border-wa-border py-[13px]">
                     <div class="flex justify-between items-baseline">
                       <span class="text-wa-text text-[17px] truncate leading-[21px]">
-                        ${c.is_group ? (c.group_name || c.name || c.phone) : ((c.name || '').replace(/^~/, '') || c.phone)}
-                        ${!c.is_group && c.name && c.name.startsWith('~')
+                        ${c.is_group
+                          ? groupTitle(c.group_name || c.name, c.phone, privacy)
+                          : contactLabels(c.name, c.phone, privacy).title}
+                        ${!c.is_group && c.name && c.name.startsWith('~') && privacy.name !== 'hidden'
                           ? html`<span class="ml-[6px] text-[10px] font-semibold text-blue-400 bg-blue-500/15 rounded px-[5px] py-[1px] align-middle" title="Nome obtido do WhatsApp">WA</span>`
                           : null
                         }
@@ -421,9 +432,7 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
                           ? html`<span class="ml-[6px] text-[10px] font-semibold text-amber-400 bg-amber-500/15 rounded px-[5px] py-[1px] align-middle" title="Arquivado pela aplicação">APP</span>`
                           : null
                         }
-                        ${c.intent_ai_active
-                          ? html`<${IntentAiBadge} contact=${c} />`
-                          : (intentDetection || !autoReply || c.ai_enabled === false)
+                        ${c.ai_enabled === false
                           ? html`<span class="ml-[6px] text-[10px] font-semibold text-red-400 bg-red-500/15 rounded px-[5px] py-[1px] align-middle">IA OFF</span>`
                           : html`<span class="ml-[6px] text-[10px] font-semibold text-green-400 bg-green-500/15 rounded px-[5px] py-[1px] align-middle">IA</span>`
                         }

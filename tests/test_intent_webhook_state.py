@@ -130,7 +130,9 @@ def test_complete_echo_replay_and_post_completion_silence(env):
         assert states[0]['intent_ai_active'] is True
         assert states[-1]['intent_ai_active'] is False
         assert states[-1]['intent_ai_task_id'] is None
-        assert all(s['ai_enabled'] is False for s in states)
+        # Two states only: the task switches the contact AI on, and back off when done.
+        assert states[0]['ai_enabled'] is True
+        assert states[-1]['ai_enabled'] is False
         assert not any(a['event'] == 'human_takeover' for a in intent_repo.list_audit(task['id']))
     asyncio.run(run())
 
@@ -225,3 +227,43 @@ def test_transition_audit_records_source_reason_and_does_not_duplicate(env):
     assert details['reason']=='test_explicit_cancel'
     assert details['source'].endswith('test_transition_audit_records_source_reason_and_does_not_duplicate')
     assert set(details)=={'from','to','source','reason'}
+
+
+def test_contact_ai_on_is_answered_by_general_ai_and_never_by_intents(env):
+    """Contact AI on + global on: intent detection must not even classify."""
+    async def run():
+        env.settings['auto_reply'] = True
+        env.get_contact(env.phone).set_ai_enabled(True)
+        env.handler.aprocess_message = AsyncMock(return_value=SimpleNamespace(
+            reply='', tool_calls=[], contact_info=None))
+        await env.receive('Quero agendar', 'in-general')
+        assert env.classifier.classify.await_count == 0
+        assert env.handler.aprocess_message.await_count == 1
+        assert intent_repo.active_task(env.phone) is None
+    asyncio.run(run())
+
+
+def test_global_ai_off_lets_intents_work_for_contact_with_ai_on(env):
+    async def run():
+        env.settings['auto_reply'] = False
+        env.get_contact(env.phone).set_ai_enabled(True)
+        await env.receive('Quero agendar', 'in-global-off')
+        assert env.classifier.classify.await_count == 1
+        assert intent_repo.active_task(env.phone)['status'] == 'waiting_contact'
+    asyncio.run(run())
+
+
+def test_task_turns_contact_ai_on_and_restores_off_only_if_it_did(env):
+    contact = env.get_contact(env.phone)
+    task = intent_repo.create_task(env.phone, 'meeting', 'ev-1', {'intent': env.definition}, 0)
+    intent_repo.transition(task['id'], ['detected'], 'executing')
+    assert contact_repo.get_by_phone(env.phone)['ai_enabled']
+    intent_repo.transition(task['id'], ['executing'], 'completed')
+    assert not contact_repo.get_by_phone(env.phone)['ai_enabled']
+    # Contact AI was already on by the owner: the task must not switch it off.
+    contact.set_ai_enabled(True)
+    task = intent_repo.create_task(env.phone, 'meeting', 'ev-2', {'intent': env.definition}, 0)
+    intent_repo.transition(task['id'], ['detected'], 'executing')
+    intent_repo.transition(task['id'], ['executing'], 'completed')
+    assert contact_repo.get_by_phone(env.phone)['ai_enabled']
+

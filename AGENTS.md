@@ -70,6 +70,7 @@ GOWA_VERSION         → versão do GOWA que esta release RECOMENDA (não diz o 
 gowa/binary.py       → resolve qual binário rodar (bin/ bundled vs storages/bin/ gerenciado) + metadados
 gowa/updater.py      → download/verificação/swap/rollback do binário GOWA
 gowa/proxy.py        → proxy de saída da conexão do WhatsApp (validação, URL, teste de conexão)
+gowa/sandbox.py      → SandboxRoutingClient: fica no lugar do gowa_client e desvia para a tela Sandbox (WS `sandbox_event`) tudo que iria a um número simulado
 server/routes/gowa_update.py → endpoints /api/gowa/* (versão, check, update, rollback, skip, proxy)
 server/ai_reactivation.py → religar a IA automaticamente (regra pura + `run_once`); laço em `server/background.py`
 server/media_policy.py → política de download automático de mídia (matriz tipo × individual/grupo, guarda de caminho)
@@ -282,6 +283,38 @@ conversa: a busca do servidor continua cobrindo o histórico inteiro, e um resul
 mensagem chamam `jumpToMessage`/`jumpToLatest`. Enquanto a janela não está no fim (`has_more_after`), mensagens ao vivo
 do WebSocket ficam em buffer e entram quando a janela alcança o fim. Respostas de contato antigas são descartadas por
 `detailReq` (e o `fetch` anterior é abortado), para uma resposta lenta nunca cair na conversa errada.
+
+## Sandbox (cliente simulado)
+
+A tela `/sandbox` ([Sandbox.js](web/static/js/components/Sandbox.js)) é o **celular de um cliente**, não um pipeline
+paralelo. Regra: o Sandbox nunca ganha caminho próprio de mensagem.
+
+- **Entrada = o mesmo webhook do GOWA.** O navegador faz `POST /api/webhook` com `{event, payload}` no formato do GOWA
+  (`message`, `chat_presence`, `message.ack` read, `message.reaction`, `message.revoked`), montados em
+  [sandboxLogic.js](web/static/js/utils/sandboxLogic.js). Por isso valem `auto_reply`, o liga/desliga da IA da conversa,
+  agrupamento, "digitando", intenções, filters/events de plugin e a política de download. Arquivo do cliente sobe antes por
+  `POST /api/sandbox/upload`, que grava em `statics/media/<epoch>-<uuid>.<ext>` como o auto-download do GOWA e devolve o
+  `path` do payload.
+- **Saída = o mesmo `gowa_client`.** Em `create_app` o cliente é embrulhado por `gowa.sandbox.SandboxRoutingClient`.
+  Para um número marcado (`config` `sandbox_contact.<phone>`, cache em memória) `send_message/send_image/send_file/
+  send_audio/send_chat_presence/mark_as_read/react_to_message/revoke_message` viram o evento WS `sandbox_event`
+  `{phone, kind ∈ message|media|presence|read|reaction|revoke, msg_id?, ...}` e devolvem uma resposta no formato do GOWA
+  com `message_id`; `delete_message` ("apagar para mim") não emite nada. Lookups por chat (`is_chat_archived`,
+  `get_message_filename`, `download_media`, `get_avatar`) respondem localmente. Qualquer outro número segue para o GOWA real.
+  **Não** volte a colocar `if sandbox` em rotas: todo envio novo deve passar pelo `gowa_client`, e o desvio é automático.
+- **O cliente só vê o que atravessaria o WhatsApp.** Nota privada, transcrição, tool_call e aviso de sistema não passam pelo
+  `gowa_client`, então nunca chegam ao Sandbox. `GET /api/sandbox/history` devolve a conversa vista pelo cliente (só
+  `user`/`assistant` não falhas; reações traduzidas: `me` = cliente, `business` = empresa).
+- **IA só no Sandbox**: config `sandbox_auto_reply` (default `False`, em `CONFIG_NEVER` da portabilidade). Com
+  `auto_reply` desligado, `_automatic_reply_enabled` do webhook a trata como chave global **só** para números em que
+  `gowa_client.is_sandbox(phone) is True` (comparação estrita: mocks não viram sandbox). O liga/desliga da conversa
+  continua valendo. Escrita só por `PUT /api/sandbox/settings {auto_reply: bool}`; fora do `allowed_keys` do `PUT /api/config`.
+- **Rotas**: `POST /api/sandbox/session {phone, force?}` marca o número (409 `error_code: real_conversation` se ele já
+  tem conversa real e não veio `force`), `POST /api/sandbox/release` desmarca, `POST /api/sandbox/upload`,
+  `GET /api/sandbox/history` (traz `auto_reply`, `sandbox_auto_reply`, `ai_enabled`), `PUT /api/sandbox/settings`,
+  `POST /api/sandbox/clear` (só número de sandbox). `GET /api/contacts/{phone}` traz
+  `is_sandbox` (etiqueta **SANDBOX** no cabeçalho da conversa). Os antigos `/api/sandbox/send*` foram removidos.
+- Testes: seção "Sandbox — same pipeline as GOWA" em `tests/test_endpoints.py` e `node --test tests/sandbox-logic.test.cjs`.
 
 ## Memória por contato
 
@@ -939,7 +972,8 @@ Eventos WebSocket (frontend): `{"event": "...", "data": {...}}` — inclui `stat
 `message_media_updated` (`{phone, msg_id, media_state, media_path}` — arquivo descartado, removido ou baixado de novo), `storage_changed` (`{files, bytes, messages}` — a tela Arquivos recarrega),
 `gowa_update_available` (nova versão do GOWA → abre o modal de atualização), `gowa_update_progress`
 (`{phase, progress, version}`, `phase ∈ {downloading, verifying, installing, restarting, health_check, rollback}`),
-`gowa_update_done` (`{ok, version, previous_version, rolled_back, message}`).
+`gowa_update_done` (`{ok, version, previous_version, rolled_back, message}`), `sandbox_event` (tráfego para um número
+simulado pelo Sandbox, ver [Sandbox](#sandbox-cliente-simulado)).
 
 ## GOWA REST API (endpoints reais — v8.8.0 multi-device)
 
@@ -1266,6 +1300,7 @@ python tests/test_endpoints.py
 python tests/test_gowa_update.py   # updater do GOWA (offline: release falsa via file:// + registry GHCR falso em http.server)
 python tests/test_gowa_proxy.py    # proxy do GOWA (offline, proxies SOCKS5/HTTP falsos em socket)
 node --test tests/gowa-prompt.test.cjs  # decisão dos modais de GOWA no frontend (sem navegador)
+node --test tests/sandbox-logic.test.cjs  # payloads GOWA do Sandbox e eventos de saída (sem navegador)
 python -m pytest tests/test_portability_*.py tests/test_plugin_package.py tests/test_plugin_import_route.py  # Importar/Exportar: formato, cripto, jobs, round-trip, contatos, mídia, agentes de IA, plugins, rotas e paridade de avisos; barreiras de zip de plugin (SQLite ou Postgres)
 node --test tests/portability-logic.test.cjs  # lógica pura da tela Importar/Exportar (sem navegador)
 python tests/test_provisioning_target.py  # par destino+frase do provisionamento + os dois seams (offline)
@@ -1281,7 +1316,7 @@ Os testes criam um banco temporário (SQLite por default; setar `WHATSBOT_TEST_D
 - GOWA (versão, check/update/rollback/skip-version e **proxy**: validação, máscara de senha, restart e teste de conexão)
 - Setup wizard (`request-key` com o `/service_number` fixado — o par destino+frase vai como veio do endpoint — e os dois abortos dos seams; `key-status` pendente/pronta)
 - WhatsApp/QR (get, refresh, reconnect, logout)
-- Sandbox (send, clear)
+- Sandbox (entra pelo `/api/webhook`: IA desligada no sistema/conversa não responde, "IA ligada no Sandbox" responde o número simulado e não um cliente real, resposta e envio manual chegam ao Sandbox e nunca ao GOWA, nota privada não chega, upload, release)
 - Frontend SPA routes (inclui `/wizard`)
 - Auth middleware (proteção de endpoints, exemptions)
 

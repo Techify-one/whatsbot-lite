@@ -844,7 +844,7 @@ function App({ onLogout, hasPassword }) {
                         }} />
                         <${Executions} />
                       </div>`
-                    : html`<${Sandbox} newMessage=${newMessage} />`
+                    : html`<${Sandbox} />`
         }
       </main>
 

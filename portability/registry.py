@@ -92,6 +92,8 @@ EXPORTABLE_CONFIG = frozenset({
     # mídia e saldo
     "media_autodownload", "low_balance_enabled", "low_balance_threshold", "usd_brl_rate",
     "max_executions",
+    # privacidade na tela (máscara de nome/número no painel)
+    "privacy_name_display", "privacy_phone_display",
 })
 
 #: Chaves cujo valor é segredo: só viajam CIFRADAS em ``secrets.enc`` (e só com a senha do pacote).
@@ -104,6 +106,8 @@ CONFIG_NEVER = frozenset({
     "web_password_hash", "web_password_salt",
     # Identidade da instalação e vínculo com a conta Techify desta instalação.
     "installation_id", "llm_session_id", "access_token", "account_url", "setup_completed",
+    # Ambiente de teste local (Sandbox): os números simulados não viajam, então a chave deles também não.
+    "sandbox_auto_reply",
     # Identidade do WhatsApp conectado (reescrita pelo servidor a cada poll).
     "bot_phone", "bot_name", "provisioning_phones",
     # Estado do atualizador do GOWA e do hardware local; e a REDE da origem (proxy com senha).

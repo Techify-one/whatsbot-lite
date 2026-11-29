@@ -572,10 +572,17 @@ def register_routes(app, deps):
     # ── Reply Splitting & Sending ─────────────────────────────────
 
     def _automatic_reply_enabled(phone: str) -> bool:
-        """The global switch and the conversation must both allow general replies."""
-        return (bool(settings.get("auto_reply", False))
-                and not detection_enabled(settings)
-                and bool(agent_handler._get_contact(phone).ai_enabled))
+        """The global switch and the conversation must both allow general replies.
+
+        Intent detection is an independent switch: it never turns the general AI
+        off, it only acts when the general AI would not answer.
+        """
+        global_on = bool(settings.get("auto_reply", False))
+        if not global_on and settings.get("sandbox_auto_reply", False):
+            # Sandbox-only switch: answers simulated numbers, never real customers.
+            check = getattr(gowa_client, "is_sandbox", None)
+            global_on = callable(check) and check(phone) is True
+        return global_on and bool(agent_handler._get_contact(phone).ai_enabled)
 
     class _AutomaticReplyDisabled(Exception):
         """Stop unsent reply parts without dropping already delivered messages."""
@@ -953,6 +960,20 @@ def register_routes(app, deps):
         finally:
             state.sending[phone] = False
 
+    def _intent_mode(phone: str) -> bool:
+        """Inbound text goes to the intent runtime instead of the general AI.
+
+        Detection is its own switch. It owns a conversation only while a task is
+        answering it, or when the general AI would stay silent (global off or the
+        contact's AI off). A contact with the AI on is always answered by the general AI.
+        """
+        if not detection_enabled(settings):
+            return False
+        task = intent_repo.active_task(phone)
+        if task and task['status'] in {'executing', 'waiting_contact'}:
+            return True
+        return not _automatic_reply_enabled(phone)
+
     def _intent_context(contact):
         from db.repositories import message_repo
         return [{"role":"user" if m["role"] == "transcription" else m["role"], "content":str(m.get("content") or "")}
@@ -965,7 +986,7 @@ def register_routes(app, deps):
         """Cancel existing orchestrator (unless mid-send) and spawn a new one."""
         existing = state.processing_tasks.get(phone)
         if existing and not existing.done():
-            if state.sending.get(phone) or detection_enabled(settings):
+            if state.sending.get(phone) or _intent_mode(phone):
                 # Mid-send — don't cancel. The current orchestrator will spawn the next
                 # cycle automatically when it finishes sending (sees pending_messages).
                 return
@@ -1046,7 +1067,7 @@ def register_routes(app, deps):
                         "source": "batch_text",
                         "ts": time.time(),
                     })
-                    if detection_enabled(settings):
+                    if _intent_mode(phone):
                         await deps.intent_runtime.handle(
                             phone, combined, phone + ':' + '|'.join(text_msg_ids),
                             context=_intent_context(contact), is_group=contact.is_group)
@@ -1174,7 +1195,7 @@ def register_routes(app, deps):
                             },
                         })
 
-                if detection_enabled(settings):
+                if _intent_mode(phone):
                     if transcription:
                         await deps.intent_runtime.handle(phone, transcription,
                             phone + ':' + str(item.get('msg_id', '')),
@@ -2016,7 +2037,7 @@ def register_routes(app, deps):
         # For group messages without mention: save to history but don't trigger AI.
         # Persist media_type/media_path so the chat panel can render the audio/image/document
         # player on reload, the same way it does for private chats.
-        if skip_ai and not detection_enabled(settings):
+        if skip_ai and not _intent_mode(phone):
             # Transcribe audio/describe image even though the AI won't reply, so the
             # transcription card still appears in the panel — matches private-chat UX.
             transcription = ""

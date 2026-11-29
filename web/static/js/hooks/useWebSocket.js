@@ -32,6 +32,8 @@ export function useWebSocket({ onStatus, onQrUpdate, onGowaStatus, onConfigSaved
       gowa_update_available: onGowaUpdateAvailable,
       gowa_update_progress: onGowaUpdateProgress,
       gowa_update_done: onGowaUpdateDone,
+      // Outbound traffic to a number simulated by the Sandbox (gowa/sandbox.py).
+      sandbox_event: (d) => window.dispatchEvent(new CustomEvent('whatsbot:sandbox', { detail: d })),
     });
     return () => ws.close();
   }, []);

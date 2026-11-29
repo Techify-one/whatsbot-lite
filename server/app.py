@@ -80,6 +80,12 @@ def create_app(
     state = AppState()
     web_dir = _get_web_dir()
 
+    # Every outbound WhatsApp call goes through this wrapper: numbers simulated
+    # by the Sandbox screen are delivered there instead of GOWA (gowa/sandbox.py).
+    from gowa.sandbox import SandboxRoutingClient
+    if not isinstance(gowa_client, SandboxRoutingClient):
+        gowa_client = SandboxRoutingClient(gowa_client, settings.data_dir)
+
     # Prepare statics directories
     statics_dir = settings.data_dir / "statics"
     statics_media_dir = statics_dir / "media"
@@ -174,6 +180,7 @@ def create_app(
         state.stop_event.clear()
         deps.intent_runtime.recover()
         _loop = asyncio.get_running_loop()
+        gowa_client.bind(ws_manager, _loop)
         _set_plugin_runtime(ws_manager, _loop, gowa_client, agent_handler)
         _set_events_runtime(_loop, agent_handler)
         _set_balance_runtime(ws_manager, _loop, settings)
@@ -233,6 +240,7 @@ def create_app(
         redoc_url="/redoc" if _docs_enabled else None,
         openapi_url="/openapi.json" if _docs_enabled else None,
     )
+    app.state.gowa_client = gowa_client  # sandbox-aware client (tests, diagnostics)
 
     # Mount static files (frontend assets)
     static_dir = web_dir / "static"
@@ -356,7 +364,7 @@ def create_app(
         app.add_api_route(_spa_path, _plugin_spa_index, methods=["GET"])
 
     # ── Register route modules ─────────────────────────────────────────
-    # Order matters: webhook must be registered before sandbox so
+    # Order matters: webhook must be registered before contacts so
     # broadcast_tool_calls is available via deps.
     auth.register_routes(app, deps)
     webhook.register_routes(app, deps)

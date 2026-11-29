@@ -64,6 +64,12 @@ def set_many(data: dict) -> None:
             ))
 
 
+def delete(key: str) -> int:
+    """Delete a single config key. Returns row count."""
+    with get_engine().begin() as conn:
+        result = conn.execute(sa_delete(config).where(config.c.key == key))
+    return result.rowcount or 0
+
 def delete_prefix(prefix: str) -> int:
     """Delete every config key starting with ``prefix``. Returns row count."""
     with get_engine().begin() as conn:

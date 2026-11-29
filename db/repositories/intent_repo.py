@@ -43,18 +43,49 @@ def _transition_notice(conn: Any, before: dict, after: dict) -> dict | None:
         return None
     name = after['payload'].get('intent', {}).get('name') or 'Tarefa'
     if is_active:
-        content = f'Intenção detectada: “{name}”. IA temporária ativada para esta tarefa.'
+        content = f'Intenção detectada: “{name}”. IA ativada automaticamente para esta tarefa.'
     else:
         reason = {'completed': 'concluída', 'cancelled': 'cancelada', 'failed': 'falhou',
                   'transferred': 'transferida para atendimento humano', 'expired': 'expirada',
                   'paused': 'pausada', 'waiting_owner': 'aguardando sua aprovação'}.get(after['status'], 'encerrada')
-        content = f'IA temporária desativada: tarefa “{name}” {reason}.'
+        content = f'IA desativada automaticamente: tarefa “{name}” {reason}.'
     message = dict(contact_id=contact_id, role='system_notice', content=content, ts=time.time())
     result = conn.execute(insert(messages).values(**message))
     message.pop('contact_id')
     message['_id'] = result.inserted_primary_key[0]
     return message
 
+
+def _sync_contact_ai(conn: Any, before: dict, after: dict) -> None:
+    """The contact AI has only two states: a task switches it on and, when it stops
+    answering, switches it back off (only if the task is the one that turned it on).
+
+    Runs inside the same transaction as the task transition. The marker lives in the
+    task payload (``ai_restore``) so a restart or a stale payload copy cannot lose it.
+    """
+    from db.tables import contacts
+    was_active = before['status'] in RESPONDING
+    is_active = after['status'] in RESPONDING
+    if was_active == is_active:
+        return
+    phone = after['phone']
+    now = time.time()
+    payload = dict(after['payload'])
+    if is_active:
+        current = conn.execute(select(contacts.c.ai_enabled).where(contacts.c.phone == phone)).scalar_one_or_none()
+        if current is None or current:
+            return
+        conn.execute(update(contacts).where(contacts.c.phone == phone).values(
+            ai_enabled=1, ai_disabled_at=None, updated_at=now))
+        payload['ai_restore'] = True
+    else:
+        if not before['payload'].get('ai_restore') and not payload.get('ai_restore'):
+            return
+        conn.execute(update(contacts).where(contacts.c.phone == phone).values(
+            ai_enabled=0, ai_disabled_at=now, updated_at=now))
+        payload.pop('ai_restore', None)
+    conn.execute(update(intent_tasks).where(intent_tasks.c.id == after['id']).values(payload=json.dumps(payload)))
+    after['payload'] = payload
 
 def _publish_state(task: dict, notice: dict | None = None) -> None:
     # Notifications must never make an already committed transition seem failed.
@@ -143,12 +174,17 @@ def transition(id: str, expected_states: Any, status: Any, **fields: Any) -> boo
         if row is None or row['status'] not in expected_states:
             return False
         before = _task(row)
+        if 'payload' in allowed and before['payload'].get('ai_restore'):
+            carried = json.loads(allowed['payload'])
+            carried.setdefault('ai_restore', True)
+            allowed['payload'] = json.dumps(carried)
         result = conn.execute(update(intent_tasks).where(
             intent_tasks.c.id == id, intent_tasks.c.status == before['status']
         ).values(**allowed))
         if not result.rowcount:
             return False
         after = {**before, **allowed, 'payload': json.loads(allowed['payload']) if 'payload' in allowed else before['payload']}
+        _sync_contact_ai(conn, before, after)
         notice = _transition_notice(conn, before, after)
         if before['status'] != after['status']:
             conn.execute(insert(intent_audit).values(task_id=id, event='state_transition',
@@ -220,6 +256,7 @@ def recover_stale(*, expire_only: bool=False) -> None:
             changed = conn.execute(update(intent_tasks).where(intent_tasks.c.id==row["id"],intent_tasks.c.payload==row["payload"],intent_tasks.c.status==row["status"]).values(**fields))
             if changed.rowcount:
                 after = {**before, **fields}
+                _sync_contact_ai(conn, before, after)
                 notice = _transition_notice(conn, before, after)
                 conn.execute(insert(intent_audit).values(task_id=after['id'], event='state_transition',
                     details=json.dumps({'from':before['status'], 'to':after['status'],

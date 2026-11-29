@@ -96,6 +96,9 @@ DEFAULT_CONFIG = {
         "Use português brasileiro."
     ),
     "auto_reply": False,
+    # IA só para os números simulados pela tela Sandbox (gowa/sandbox.py). Não
+    # afeta clientes reais: esses seguem ``auto_reply``.
+    "sandbox_auto_reply": False,
     "max_context_messages": 10,
     "inactivity_timeout_min": 30,
     "message_batch_delay": 3.0,
@@ -146,6 +149,13 @@ DEFAULT_CONFIG = {
     # limite (a tela mostra só o total usado). Override por env
     # ``WHATSBOT_DISK_LIMIT_GB`` (hospedagem), que trava o campo na tela.
     "disk_limit_gb": 0.0,
+    # --- Privacidade na tela (gravar vídeo, compartilhar a tela) ---------------
+    # Só muda o que o painel MOSTRA na lista de conversas, no cabeçalho da conversa
+    # e na busca; o banco e o WhatsApp continuam com os dados completos.
+    # ``privacy_name_display``: full | first (só o primeiro nome) | hidden.
+    # ``privacy_phone_display``: full | last4 (só os 4 últimos dígitos) | hidden.
+    "privacy_name_display": "full",
+    "privacy_phone_display": "full",
     # --- Motor de agente dirigido pelo banco (config-in-DB + code-in-DB) -----
     # Quando ``ai_engine_enabled`` é True, prompt/modelo/tools do agente são
     # lidos do banco (tabelas ``ai_*``) em vez das constantes do AgentHandler,

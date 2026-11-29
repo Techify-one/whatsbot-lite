@@ -184,6 +184,16 @@ def test_intent_only_webhook_never_falls_back_to_general_agent(env, auto_reply: 
     runtime.planner = AsyncMock(return_value={"reply":"Resposta gerada", "status":"completed"})
     asyncio.run(env.receive(text="Quero agendar uma reunião" if outcome == "matched" else "oi"))
 
+    if auto_reply:
+        # Global and contact AI on: the general AI answers and intent detection
+        # does not even classify (see test_intent_webhook_state).
+        env.handler.aprocess_message.assert_awaited_once()
+        classifier.classify.assert_not_awaited()
+        runtime.planner.assert_not_awaited()
+        assert intent_repo.list_tasks() == []
+        env.gowa.send_message.assert_called_once_with("5511999990001", "Resposta automática", None)
+        return
+
     env.handler.aprocess_message.assert_not_awaited()
     assert runtime.planner.await_count == int(outcome == "matched")
     assert env.contact().ai_enabled is True

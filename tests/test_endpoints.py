@@ -987,27 +987,24 @@ check("GET /api/setup/key-status -> key saved to config",
 # ═══════════════════════════════════════════════════════════════════
 section("Sandbox")
 
-# sandbox/send requires a working LLM — mock it
-with patch.object(agent_handler, "process_message") as mock_process:
-    from agent.handler import ProcessResult
-    mock_process.return_value = ProcessResult(reply="Resposta de teste", tool_calls=[])
+# The Sandbox has no message pipeline of its own: the screen posts to
+# /api/webhook and the GOWA client wrapper diverts replies (full flow tested in
+# "Sandbox — same pipeline as GOWA" below). Here only the side routes.
+for _old in ("/api/sandbox/send", "/api/sandbox/send-image", "/api/sandbox/send-audio",
+             "/api/sandbox/send-document"):
+    r = client.post(_old, json={"phone": "5511955550009", "message": "Oi"})
+    check(f"POST {_old} no longer exists (uses /api/webhook)", r.status_code in (404, 405))
 
-    r = client.post("/api/sandbox/send", json={"phone": "sandbox_test", "message": "Oi"})
-    check("POST /sandbox/send -> 200", r.status_code == 200)
-    check("POST /sandbox/send -> has reply", "reply" in r.json().get("data", {}))
-    check("POST /sandbox/send -> reply text", r.json()["data"]["reply"] == "Resposta de teste")
-
-r = client.post("/api/sandbox/send", json={"phone": "", "message": "Oi"})
-check("POST /sandbox/send (no phone) -> 400", r.status_code == 400)
-
-r = client.post("/api/sandbox/send", json={"phone": "test", "message": ""})
-check("POST /sandbox/send (no msg) -> 400", r.status_code == 400)
-
-r = client.post("/api/sandbox/clear", json={"phone": "sandbox_test"})
-check("POST /sandbox/clear -> 200", r.status_code == 200)
-
+r = client.post("/api/sandbox/session", json={"phone": "12"})
+check("POST /sandbox/session (short phone) -> 400", r.status_code == 400)
+# 5511999990001 has a real conversation (seed): refused without force.
+r = client.post("/api/sandbox/session", json={"phone": "5511999990001"})
+check("POST /sandbox/session (real conversation) -> 409",
+      r.status_code == 409 and r.json().get("error_code") == "real_conversation")
+r = client.post("/api/sandbox/clear", json={"phone": "5511999990001"})
+check("POST /sandbox/clear refuses a real conversation", r.status_code == 400)
 r = client.post("/api/sandbox/clear", json={})
-check("POST /sandbox/clear (all) -> 200", r.status_code == 200)
+check("POST /sandbox/clear (no phone) -> 400", r.status_code == 400)
 
 # ═══════════════════════════════════════════════════════════════════
 #  22. Frontend routes (SPA)
@@ -1489,6 +1486,16 @@ check("PUT merges over defaults and drops junk",
       and _pol["audio"] == {"individual": True, "group": True} and "zzz" not in _pol)
 client.put("/api/config", json={"media_autodownload": {}})
 check("PUT {} resets to defaults", client.get("/api/config").json()["data"]["media_autodownload"]["image"]["group"] is False)
+# Screen privacy (name/number masking): defaults, valid values, junk refused.
+_cfg = client.get("/api/config").json()["data"]
+check("privacy defaults to full", _cfg["privacy_name_display"] == "full" and _cfg["privacy_phone_display"] == "full")
+client.put("/api/config", json={"privacy_name_display": "first", "privacy_phone_display": "last4"})
+_cfg = client.get("/api/config").json()["data"]
+check("privacy options are saved", _cfg["privacy_name_display"] == "first" and _cfg["privacy_phone_display"] == "last4")
+client.put("/api/config", json={"privacy_name_display": "last4", "privacy_phone_display": ["hidden"]})
+_cfg = client.get("/api/config").json()["data"]
+check("invalid privacy values are ignored", _cfg["privacy_name_display"] == "first" and _cfg["privacy_phone_display"] == "last4")
+client.put("/api/config", json={"privacy_name_display": "full", "privacy_phone_display": "full"})
 client.put("/api/config", json={"disk_limit_gb": 5})
 check("disk_limit_gb is saved", client.get("/api/config").json()["data"]["disk_limit_gb"] == 5)
 client.put("/api/config", json={"disk_limit_gb": "lixo"})
@@ -2095,6 +2102,171 @@ shutil.rmtree(_test_dir, ignore_errors=True)
 shutil.rmtree(_media_root / "_dl_test_phone", ignore_errors=True)
 for _leftover in ("restored.jpg", "restored_grp.jpg"):
     (_media_root / _leftover).unlink(missing_ok=True)
+
+# ═══════════════════════════════════════════════════════════════════
+#  Sandbox — same pipeline as GOWA
+# ═══════════════════════════════════════════════════════════════════
+section("Sandbox — same pipeline as GOWA")
+from agent.handler import ProcessResult as _PR
+
+_sb = "5511955550001"
+_sb_jid = f"{_sb}@s.whatsapp.net"
+_router = app.state.gowa_client
+_sb_events: list[dict] = []
+_orig_emit = _router._emit
+_router._emit = lambda phone, kind, **d: _sb_events.append({"phone": phone, "kind": kind, **d})
+_sb_saved = {k: settings.get(k) for k in (
+    "auto_reply", "message_batch_delay", "response_delay_min", "response_delay_max",
+    "split_messages", "default_ai_enabled", "sandbox_auto_reply")}
+settings["message_batch_delay"] = 0.2
+settings["response_delay_min"] = 0
+settings["response_delay_max"] = 0
+settings["split_messages"] = False
+
+def _sb_msgs(role=None):
+    row = contact_repo.get_by_phone(_sb)
+    if not row:
+        return []
+    return [m for m in message_repo.get_all(row["id"]) if role is None or m["role"] == role]
+
+def _sb_kinds(kind):
+    return [e for e in _sb_events if e["kind"] == kind]
+
+def _sb_post(live, mid, text):
+    return live.post("/api/webhook", json={"event": "message", "payload": {
+        "id": mid, "chat_id": _sb_jid, "from": _sb_jid, "from_name": "Cliente Teste",
+        "is_from_me": False, "timestamp": "2026-11-28T12:00:00Z", "body": text}})
+
+with TestClient(app, raise_server_exceptions=False) as live:
+    r = live.post("/api/sandbox/session", json={"phone": _sb})
+    check("sandbox session starts", r.status_code == 200 and r.json()["data"]["phone"] == _sb)
+    check("number is flagged as sandbox", _router.is_sandbox(_sb) and _router.is_sandbox(_sb_jid))
+
+    _llm = AsyncMock(return_value=_PR(reply="Resposta da IA"))
+    with patch.object(agent_handler, "aprocess_message", _llm):
+        # 1) Global AI switch off: message is saved, nobody answers.
+        settings["auto_reply"] = False
+        mock_gowa_client.send_message.reset_mock()
+        r = _sb_post(live, "SB_MSG_1", "Olá, tudo bem?")
+        check("sandbox message goes through /api/webhook", r.json()["data"]["status"] == "batched")
+        check("message saved as a customer message",
+              _wait(lambda: any(m.get("msg_id") == "SB_MSG_1" for m in _sb_msgs("user"))))
+        time.sleep(0.8)
+        check("global AI off: LLM not called", not _llm.called)
+        check("global AI off: nothing delivered", not _sb_kinds("message"))
+
+        # 2) Global on, AI of THIS conversation off: still no answer.
+        settings["auto_reply"] = True
+        _c = contact_repo.get_by_phone(_sb)
+        r = live.post(f"/api/contacts/{_sb}/toggle-ai", json={"enabled": False})
+        check("conversation AI switched off", r.json()["data"]["ai_enabled"] is False)
+        _sb_post(live, "SB_MSG_2", "Alguém aí?")
+        _wait(lambda: any(m.get("msg_id") == "SB_MSG_2" for m in _sb_msgs("user")))
+        time.sleep(0.8)
+        check("conversation AI off: LLM not called", not _llm.called)
+        check("conversation AI off: nothing delivered", not _sb_kinds("message"))
+
+        # 3) Both on: the AI answers, the reply reaches the Sandbox, never GOWA.
+        live.post(f"/api/contacts/{_sb}/toggle-ai", json={"enabled": True})
+        _sb_post(live, "SB_MSG_3", "Quero um orçamento")
+        check("AI on: reply delivered to the sandbox",
+              _wait(lambda: any(e.get("text") == "Resposta da IA" for e in _sb_kinds("message"))))
+        check("AI on: LLM called once", _llm.call_count == 1)
+        check("AI reply never sent to GOWA",
+              not any(c.args and c.args[0] == _sb for c in mock_gowa_client.send_message.call_args_list))
+        _ai = [m for m in _sb_msgs("assistant") if m["content"] == "Resposta da IA"]
+        _ev = next(e for e in _sb_kinds("message") if e.get("text") == "Resposta da IA")
+        check("AI reply saved with the sandbox message id",
+              bool(_ai) and _ai[-1].get("msg_id") == _ev.get("msg_id"))
+        check("customer messages were marked as read (blue ticks)",
+              any("SB_MSG_3" in e.get("msg_ids", []) for e in _sb_kinds("read")))
+        check("typing indicator reached the sandbox", bool(_sb_kinds("presence")))
+
+        # 3b) Panel AI off + Sandbox-only switch on: the simulated number is
+        #     answered, a real customer is not.
+        settings["auto_reply"] = False
+        r = live.put("/api/sandbox/settings", json={"auto_reply": True})
+        check("sandbox-only AI switch -> 200", r.status_code == 200 and settings.get("sandbox_auto_reply") is True)
+        check("sandbox-only AI switch keeps the panel switch off", settings.get("auto_reply") is False)
+        _calls = _llm.call_count
+        _sb_post(live, "SB_MSG_4", "Ainda está aí?")
+        check("sandbox-only AI: simulated number answered",
+              _wait(lambda: _llm.call_count == _calls + 1))
+        _real = "5511944440001"
+        _real_jid = f"{_real}@s.whatsapp.net"
+        live.post("/api/webhook", json={"event": "message", "payload": {
+            "id": "REAL_MSG_1", "chat_id": _real_jid, "from": _real_jid, "from_name": "Cliente Real",
+            "is_from_me": False, "body": "Olá"}})
+        _wait(lambda: any(m.get("msg_id") == "REAL_MSG_1" for m in message_repo.get_all(
+            (contact_repo.get_by_phone(_real) or {"id": -1})["id"])))
+        time.sleep(0.8)
+        check("sandbox-only AI: real customer NOT answered", _llm.call_count == _calls + 1)
+        r = live.put("/api/sandbox/settings", json={"auto_reply": "sim"})
+        check("sandbox-only AI switch rejects non-bool", r.status_code == 400)
+        r = live.get(f"/api/sandbox/history?phone={_sb}")
+        check("history reports the sandbox-only switch", r.json()["data"]["sandbox_auto_reply"] is True)
+        live.put("/api/sandbox/settings", json={"auto_reply": False})
+        settings["auto_reply"] = True
+
+    # 4) Operator reply from the panel uses the normal endpoint and lands in the sandbox.
+    _sb_events.clear()
+    r = live.post(f"/api/contacts/{_sb}/send", json={"message": "Aqui é o atendente"})
+    check("operator send -> 200", r.status_code == 200)
+    check("operator send delivered to the sandbox",
+          any(e.get("text") == "Aqui é o atendente" for e in _sb_kinds("message")))
+    check("operator send has a msg_id", bool(r.json()["data"].get("msg_id")))
+
+    # 5) A private note never reaches the customer.
+    _sb_events.clear()
+    r = live.post(f"/api/contacts/{_sb}/private-message", json={"text": "Nota interna"})
+    check("private note -> 200", r.status_code == 200)
+    check("private note NOT delivered to the sandbox", not _sb_events)
+
+    # 6) The customer's view leaves panel-only content out.
+    r = live.get(f"/api/sandbox/history?phone={_sb}")
+    _hist = r.json()["data"]["messages"]
+    check("history only has customer and business messages",
+          {m["role"] for m in _hist} <= {"user", "assistant"})
+    check("history has no private note", not any(m["content"] == "Nota interna" for m in _hist))
+    check("history reports the AI switches",
+          r.json()["data"]["auto_reply"] is True and r.json()["data"]["ai_enabled"] is True)
+    r = live.get(f"/api/contacts/{_sb}?mark_read=false")
+    check("panel marks the conversation as sandbox", r.json()["data"].get("is_sandbox") is True)
+
+    # 7) Customer reaction / revoke arrive through the same webhook events.
+    live.post("/api/webhook", json={"event": "message.reaction", "payload": {
+        "id": "SB_R1", "chat_id": _sb_jid, "from": _sb_jid, "is_from_me": False,
+        "reacted_message_id": _ev["msg_id"], "reaction": "👍"}})
+    _ai_row = message_repo.get_by_msg_id(_ev["msg_id"])
+    check("customer reaction saved via webhook",
+          _ai_row is not None and "👍" in (_ai_row.get("reactions") or "{}"))
+    live.post("/api/webhook", json={"event": "message.revoked", "payload": {
+        "id": "SB_V1", "chat_id": _sb_jid, "from": _sb_jid,
+        "revoked_message_id": "SB_MSG_1", "revoked_from_me": True}})
+    check("customer revoke saved via webhook", bool((message_repo.get_by_msg_id("SB_MSG_1") or {}).get("revoked")))
+
+    # 8) Customer file: stored like GOWA's auto-download, then a normal webhook.
+    r = live.post("/api/sandbox/upload", data={"phone": _sb, "kind": "document"},
+                  files={"file": ("proposta.pdf", b"%PDF-1.4 test", "application/pdf")})
+    check("upload -> 200", r.status_code == 200)
+    _up = r.json()["data"]
+    check("upload lands in statics/media", _up["path"].startswith("statics/media/") and _up["path"].endswith(".pdf"))
+    check("upload keeps the original name", _up["file_name"] == "proposta.pdf")
+    r = live.post("/api/sandbox/upload", data={"phone": "5511999990001", "kind": "image"},
+                  files={"file": ("x.jpg", b"x", "image/jpeg")})
+    check("upload refused for a non-sandbox number", r.status_code == 400)
+    (PROJECT_ROOT / _up["path"]).unlink(missing_ok=True)
+
+    # 9) Releasing the number sends replies to GOWA again.
+    r = live.post("/api/sandbox/release", json={"phone": _sb})
+    check("release -> 200", r.status_code == 200 and not _router.is_sandbox(_sb))
+    mock_gowa_client.send_message.reset_mock()
+    live.post(f"/api/contacts/{_sb}/send", json={"message": "Agora é real"})
+    check("after release, sends go to GOWA", mock_gowa_client.send_message.called)
+
+_router._emit = _orig_emit
+for _k, _v in _sb_saved.items():
+    settings[_k] = _v
 
 # ═══════════════════════════════════════════════════════════════════
 #  Summary

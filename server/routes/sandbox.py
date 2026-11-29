@@ -1,352 +1,227 @@
-"""Sandbox (debug chat) endpoints.
+"""Sandbox — a simulated WhatsApp customer.
 
-Runs the full agent pipeline locally — same as a real WhatsApp conversation —
-but never touches GOWA: nothing is delivered over WhatsApp. Inbound messages are
-saved as `user` messages, the AI reply is split/saved cleanly and every leg is
-broadcast over WebSocket so open chat views update live.
+The Sandbox screen plays the customer's phone. It does NOT have its own
+message pipeline: everything the customer does (text, media, typing, read
+receipts, reactions, revokes) is POSTed to ``/api/webhook`` in the same shape
+GOWA uses, so the global auto-reply switch, the per-conversation AI switch,
+batching, media policy, intents and plugins all behave exactly as with a real
+number.
+
+Outbound is handled by :class:`gowa.sandbox.SandboxRoutingClient`, which sits
+in place of the GOWA client: anything sent to a number flagged here reaches the
+Sandbox screen as a ``sandbox_event`` instead of WhatsApp. Private notes,
+transcription cards and tool calls never go through the GOWA client, so the
+simulated customer never sees them — same as on a real phone.
+
+The routes below only do what GOWA itself does outside the webhook:
+
+* ``/api/sandbox/session`` — flag the number as sandbox (routing on);
+* ``/api/sandbox/release`` — unflag it (routing off);
+* ``/api/sandbox/upload`` — store a customer file in ``statics/media`` the way
+  GOWA's auto-download does, returning the ``path`` for the webhook payload;
+* ``/api/sandbox/clear`` — wipe the test conversation.
 """
 
 import asyncio
 import logging
+import mimetypes
 import time
+import uuid
 from pathlib import Path
 
 from fastapi import File, Form, UploadFile
 
-from db.repositories import config_repo
-from server import file_manager
-from server.execution import astart_execution, aend_execution, atrack_step, prune_executions
-from server.helpers import _ok, _err, parse_split_reply
-
-# Config-key prefix flagging a contact as a sandbox/test number. Operator sends
-# from the official chat check this and stay local instead of hitting GOWA.
-SANDBOX_CONTACT_PREFIX = "sandbox_contact."
+from db.repositories import contact_repo, message_repo
+from gowa.sandbox import SANDBOX_CONTACT_PREFIX, phone_of  # noqa: F401  (re-exported)
+from server.helpers import _ok, _err
 
 logger = logging.getLogger(__name__)
+
+MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+_UPLOAD_KINDS = ("image", "audio", "document", "video")
+
+
+def _clean_phone(raw: str) -> str:
+    return "".join(c for c in (raw or "") if c.isdigit())
 
 
 def register_routes(app, deps):
     agent_handler = deps.agent_handler
-    ws_manager = deps.ws_manager
-    state = deps.state
-    settings = deps.settings
-    statics_senditems_dir = deps.statics_senditems_dir
+    gowa_client = deps.gowa_client
+    statics_media_dir = deps.statics_media_dir
 
-    async def _broadcast_user_message(phone: str, content: str, *,
-                                      media_type: str | None = None,
-                                      media_path: str | None = None):
-        """Broadcast an inbound (customer) message to all WS clients."""
-        msg: dict = {"role": "user", "content": content, "ts": time.time()}
-        if media_type:
-            msg["media_type"] = media_type
-            msg["media_path"] = media_path
-        await ws_manager.broadcast("new_message", {"phone": phone, "message": msg})
+    def _router():
+        """The sandbox-aware GOWA client (None if the app was built without it)."""
+        return gowa_client if hasattr(gowa_client, "register") else None
 
-    async def _sandbox_reply(phone: str) -> list[str]:
-        """Run the agent on the contact's current context, then persist + broadcast
-        the reply parts cleanly (no JSON-array brackets). Returns the parts."""
-        # Flag this contact as a sandbox/test number so operator sends from the
-        # official chat are kept local instead of failing a real GOWA send.
-        try:
-            await asyncio.to_thread(
-                config_repo.set, f"{SANDBOX_CONTACT_PREFIX}{phone}", True,
-            )
-        except Exception as e:
-            logger.warning("[Sandbox] could not flag %s as sandbox: %s", phone, e)
+    @app.post("/api/sandbox/session")
+    async def sandbox_session(body: dict):
+        """Start (or resume) simulating the customer ``phone``.
 
-        result = await asyncio.to_thread(
-            agent_handler.process_message, phone, "",
-            save_user_message=False, save_response=False,
-        )
-
-        if result.tool_calls:
-            try:
-                await deps.broadcast_tool_calls(phone, result.tool_calls, result.contact_info)
-            except Exception as e:
-                logger.error("[Sandbox] broadcast_tool_calls failed for %s: %s", phone, e)
-
-        reply = (result.reply or "").strip()
-        if not reply:
-            return []
-
-        # System notices ([WhatsBot-Lite] ...) are shown verbatim, never split.
-        if reply.startswith("[WhatsBot-Lite]"):
-            contact = agent_handler._get_contact(phone)
-            contact.add_message("system_notice", reply)
-            await ws_manager.broadcast("new_message", {
-                "phone": phone,
-                "message": {"role": "system_notice", "content": reply, "ts": time.time()},
-            })
-            return []
-
-        if settings.get("split_messages", True):
-            parts = parse_split_reply(reply)
-        else:
-            parts = [reply]
-
-        sent: list[str] = []
-        for part in parts:
-            if not part.strip():
-                continue
-            await asyncio.to_thread(
-                agent_handler.save_assistant_message, phone, part, status="sent",
-            )
-            await ws_manager.broadcast("new_message", {
-                "phone": phone,
-                "message": {"role": "assistant", "content": part,
-                            "ts": time.time(), "status": "sent"},
-            })
-            sent.append(part)
-        return sent
-
-    async def _after_send():
-        """Bump the message counter, broadcast status and prune old executions."""
-        state.msg_count += 1
-        await ws_manager.broadcast("status", {
-            "connected": state.connected,
-            "msg_count": state.msg_count,
-            "auto_reply_running": state.auto_reply_running,
-            "bot_phone": state.bot_phone,
-            "bot_name": state.bot_name,
+        A number that already has a real conversation is refused unless
+        ``force`` is set: once flagged, every reply to it goes to the Sandbox
+        and no longer to WhatsApp.
+        """
+        phone = _clean_phone(body.get("phone"))
+        if len(phone) < 8:
+            return _err("Informe um número com DDI e DDD (ex.: 5511999999999).")
+        router = _router()
+        if router is None:
+            return _err("Sandbox indisponível.", status=500)
+        already = await asyncio.to_thread(router.is_sandbox, phone)
+        if not already and not body.get("force"):
+            row = await asyncio.to_thread(contact_repo.get_by_phone, phone)
+            if row and await asyncio.to_thread(message_repo.get_last, row["id"]):
+                return _err(
+                    "Este número já tem uma conversa real. Se continuar, as respostas "
+                    "para ele vão para o Sandbox e não para o WhatsApp.",
+                    status=409, error_code="real_conversation",
+                )
+        await asyncio.to_thread(router.register, phone)
+        row = await asyncio.to_thread(contact_repo.get_by_phone, phone)
+        return _ok({
+            "phone": phone,
+            "jid": f"{phone}@s.whatsapp.net",
+            "contact_id": (row or {}).get("id"),
+            "bot_name": deps.state.bot_name or "",
         })
-        try:
-            await asyncio.to_thread(prune_executions, settings.get("max_executions", 200))
-        except Exception:
-            pass
 
-    def _save_upload(upload: UploadFile, content: bytes, default_name: str) -> str:
-        """Persist an uploaded file under statics/operator and return its rel path."""
-        suffix = Path(upload.filename or default_name).suffix or Path(default_name).suffix
-        dest = statics_senditems_dir / f"{int(time.time() * 1000)}{suffix}"
-        dest.write_bytes(content)
-        return f"statics/operator/{dest.name}"
-
-    @app.post("/api/sandbox/send")
-    async def sandbox_send(body: dict):
-        """Process a text message through the agent pipeline (local, no GOWA)."""
-        phone = (body.get("phone") or "").strip()
-        message = (body.get("message") or "").strip()
-        if not phone:
+    @app.post("/api/sandbox/release")
+    async def sandbox_release(body: dict):
+        """Stop simulating ``phone``: from now on it is a normal WhatsApp number."""
+        phone = _clean_phone(body.get("phone"))
+        router = _router()
+        if not phone or router is None:
             return _err("Campo 'phone' é obrigatório.")
-        if not message:
-            return _err("Campo 'message' é obrigatório.")
+        await asyncio.to_thread(router.unregister, phone)
+        return _ok({"phone": phone})
 
-        logger.info("[Sandbox] Message from %s: %s", phone, message[:80])
-        exec_id = await astart_execution(phone, "sandbox")
-        try:
-            await atrack_step("webhook_received", {"phone": phone, "message_preview": message[:200]})
-            contact = agent_handler._get_contact(phone)
-            contact.add_message("user", message)
-            await _broadcast_user_message(phone, message)
-
-            replies = await _sandbox_reply(phone)
-
-            await atrack_step("response_sent", {
-                "phone": phone, "reply_preview": "\n".join(replies)[:200],
-            })
-            await aend_execution(exec_id)
-        except Exception as e:
-            logger.error("[Sandbox] Error processing message: %s", e)
-            await aend_execution(exec_id, error=str(e))
-            return _err(f"Erro ao processar mensagem: {e}", status=500)
-
-        await _after_send()
-        logger.info("[Sandbox] Reply to %s: %s", phone, (replies[0] if replies else "")[:80])
-        return _ok({"reply": "\n".join(replies), "replies": replies, "phone": phone})
-
-    @app.post("/api/sandbox/send-image")
-    async def sandbox_send_image(
+    @app.post("/api/sandbox/upload")
+    async def sandbox_upload(
         phone: str = Form(...),
-        caption: str = Form(""),
-        image: UploadFile = File(...),
+        kind: str = Form("document"),
+        file: UploadFile = File(...),
     ):
-        """Process an image message through the agent pipeline (local, no GOWA).
+        """Store a file the simulated customer sends, like GOWA's auto-download.
 
-        The image is described by the configured `image_model` so the main
-        (text-only) LLM can act on its content, mirroring the webhook media
-        flow (see webhook.py `_maybe_transcribe`). Without this step the raw
-        image would be inlined into the request to a text-only model.
+        Returns the ``path`` to put in the webhook payload. The file lands in
+        ``statics/media`` with a GOWA-style name, so the download policy, the
+        transcription and the Files screen treat it like any received file.
         """
-        phone = phone.strip()
-        if not phone:
-            return _err("Campo 'phone' é obrigatório.")
-        rel_path = _save_upload(image, await image.read(), "img.png")
-        abs_path = str(statics_senditems_dir / Path(rel_path).name)
-        caption = caption or ""
+        phone = _clean_phone(phone)
+        router = _router()
+        if not phone or router is None or not await asyncio.to_thread(router.is_sandbox, phone):
+            return _err("Inicie o Sandbox para este número antes de enviar arquivos.", status=400)
+        if kind not in _UPLOAD_KINDS:
+            return _err("Tipo de arquivo inválido.")
+        content = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(content) > MAX_UPLOAD_BYTES:
+            return _err("Arquivo grande demais para o Sandbox (máx. 64 MB).", status=413)
+        if not content:
+            return _err("Arquivo vazio.")
+        original = Path(file.filename or "").name
+        default_ext = {"image": ".jpg", "audio": ".ogg", "video": ".mp4"}.get(kind, ".bin")
+        # Imported here: portability.media imports server.file_manager, which
+        # loads the server package (and this module) — a top-level import cycles.
+        from portability.media import safe_extension
+        ext = safe_extension(original) if Path(original).suffix else default_ext
+        if ext == ".bin" and kind != "document":
+            ext = default_ext
+        name = f"{int(time.time())}-{uuid.uuid4()}{ext}"
+        statics_media_dir.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread((statics_media_dir / name).write_bytes, content)
+        mimetype = (file.content_type or "").split(";")[0].strip() \
+            or mimetypes.guess_type(original or name)[0] or "application/octet-stream"
+        logger.info("[Sandbox] %s stored for %s (%d bytes)", kind, phone, len(content))
+        return _ok({
+            "path": f"statics/media/{name}",
+            "mimetype": mimetype,
+            "file_name": original or name,
+            "file_size": len(content),
+        })
 
-        logger.info("[Sandbox] Image from %s", phone)
-        exec_id = await astart_execution(phone, "sandbox")
-        try:
-            await atrack_step("webhook_received", {"phone": phone, "media": "image"})
-            contact = agent_handler._get_contact(phone)
-            contact.add_message("user", caption, media_type="image", media_path=rel_path,
-                                media_name=file_manager.upload_name(image.filename) or None)
-            await _broadcast_user_message(phone, caption, media_type="image", media_path=rel_path)
+    def _customer_view(phone: str, limit: int) -> list[dict]:
+        """The conversation as the customer's phone shows it.
 
-            description = ""
-            if settings.get("image_transcription_enabled", True):
-                try:
-                    description = await asyncio.to_thread(
-                        agent_handler.describe_image, abs_path, phone,
-                    )
-                except Exception as e:
-                    logger.error("[Sandbox] Image description failed for %s: %s", phone, e)
-
-            if description:
-                desc_prefix = f"[Descrição da imagem]: {description}"
-                new_content = f"{desc_prefix}\n{caption}" if caption else desc_prefix
-                await asyncio.to_thread(
-                    agent_handler.update_last_user_message_content, phone, new_content,
-                )
-                contact.add_message("transcription", description)
-                await ws_manager.broadcast("new_message", {
-                    "phone": phone,
-                    "message": {"role": "transcription", "content": description,
-                                "ts": time.time()},
-                })
-
-            replies = await _sandbox_reply(phone)
-            await atrack_step("response_sent", {
-                "phone": phone, "reply_preview": "\n".join(replies)[:200],
-            })
-            await aend_execution(exec_id)
-        except Exception as e:
-            logger.error("[Sandbox] Error processing image: %s", e)
-            await aend_execution(exec_id, error=str(e))
-            return _err(f"Erro ao processar imagem: {e}", status=500)
-
-        await _after_send()
-        return _ok({"replies": replies, "phone": phone})
-
-    @app.post("/api/sandbox/send-audio")
-    async def sandbox_send_audio(
-        phone: str = Form(...),
-        audio: UploadFile = File(...),
-    ):
-        """Process an audio message through the agent pipeline (local, no GOWA).
-
-        The audio is transcribed so the LLM can act on its content, mirroring the
-        webhook media flow (see webhook.py `_run_one_cycle`).
+        Only what crossed the wire: the customer's own messages and what the
+        business actually sent (AI, operator, plugins). Private notes,
+        transcription cards, tool calls, notices and failed sends stay out.
+        Reactions are seen from the customer's side: ``me`` is the customer,
+        ``business`` the other end.
         """
-        phone = phone.strip()
+        from sqlalchemy import select
+        from db.engine import get_engine
+        from db.tables import unread_msg_ids
+
+        row = contact_repo.get_by_phone(phone)
+        if not row:
+            return []
+        page = message_repo.get_page(row["id"], limit)
+        with get_engine().connect() as conn:
+            unread = {r.msg_id for r in conn.execute(
+                select(unread_msg_ids.c.msg_id).where(unread_msg_ids.c.contact_id == row["id"]))}
+        out: list[dict] = []
+        for m in page["messages"]:
+            role = m.get("role")
+            if role not in ("user", "assistant"):
+                continue
+            if role == "assistant" and m.get("status") == "failed":
+                continue
+            view = dict(m)
+            if view.get("revoked") and view.get("revoke_scope") == "me":
+                # "Delete for me" on the business side: the customer still has it.
+                view.pop("revoked", None)
+                view.pop("revoke_scope", None)
+            if role == "user":
+                view["status"] = "delivered" if m.get("msg_id") in unread else "read"
+            reactions = {}
+            for emoji, who in (m.get("reactions") or {}).items():
+                mapped = ["business" if r == "me" else ("me" if r == phone else r) for r in who]
+                reactions[emoji] = mapped
+            if reactions:
+                view["reactions"] = reactions
+            out.append(view)
+        return out
+
+    @app.get("/api/sandbox/history")
+    async def sandbox_history(phone: str, limit: int = 200):
+        """Recent messages of a sandbox number, as the simulated customer sees them."""
+        phone = _clean_phone(phone)
         if not phone:
             return _err("Campo 'phone' é obrigatório.")
-        rel_path = _save_upload(audio, await audio.read(), "voice.ogg")
-        abs_path = str(statics_senditems_dir / Path(rel_path).name)
+        limit = max(1, min(int(limit), 300))
+        messages = await asyncio.to_thread(_customer_view, phone, limit)
+        row = await asyncio.to_thread(contact_repo.get_by_phone, phone)
+        return _ok({
+            "phone": phone,
+            "messages": messages,
+            "contact_id": (row or {}).get("id"),
+            "ai_enabled": bool((row or {}).get("ai_enabled", deps.settings.get("default_ai_enabled", True))),
+            "contact_exists": row is not None,
+            "auto_reply": bool(deps.settings.get("auto_reply", False)),
+            "sandbox_auto_reply": bool(deps.settings.get("sandbox_auto_reply", False)),
+            "bot_name": deps.state.bot_name or "",
+        })
 
-        logger.info("[Sandbox] Audio from %s", phone)
-        exec_id = await astart_execution(phone, "sandbox")
-        try:
-            await atrack_step("webhook_received", {"phone": phone, "media": "audio"})
-            contact = agent_handler._get_contact(phone)
-            contact.add_message("user", "[Áudio recebido]", media_type="audio", media_path=rel_path,
-                                media_name=file_manager.upload_name(audio.filename) or None)
-            await _broadcast_user_message(phone, "[Áudio recebido]",
-                                          media_type="audio", media_path=rel_path)
-
-            transcription = ""
-            try:
-                transcription = await asyncio.to_thread(
-                    agent_handler.transcribe_audio, abs_path, phone,
-                )
-            except Exception as e:
-                logger.error("[Sandbox] Transcription failed for %s: %s", phone, e)
-
-            if transcription:
-                await asyncio.to_thread(
-                    agent_handler.update_last_user_message_content, phone,
-                    f"[Transcrição do áudio]: {transcription}",
-                )
-                contact.add_message("transcription", transcription)
-                await ws_manager.broadcast("new_message", {
-                    "phone": phone,
-                    "message": {"role": "transcription", "content": transcription,
-                                "ts": time.time()},
-                })
-
-            replies = await _sandbox_reply(phone)
-            await atrack_step("response_sent", {
-                "phone": phone, "reply_preview": "\n".join(replies)[:200],
-            })
-            await aend_execution(exec_id)
-        except Exception as e:
-            logger.error("[Sandbox] Error processing audio: %s", e)
-            await aend_execution(exec_id, error=str(e))
-            return _err(f"Erro ao processar áudio: {e}", status=500)
-
-        await _after_send()
-        return _ok({"replies": replies, "phone": phone})
-
-    @app.post("/api/sandbox/send-document")
-    async def sandbox_send_document(
-        phone: str = Form(...),
-        caption: str = Form(""),
-        document: UploadFile = File(...),
-    ):
-        """Process a document message through the agent pipeline (local, no GOWA)."""
-        phone = phone.strip()
-        if not phone:
-            return _err("Campo 'phone' é obrigatório.")
-        filename = document.filename or "arquivo"
-        rel_path = _save_upload(document, await document.read(), filename)
-
-        # Content format understood by ContactDetail's document renderer.
-        content = f"[Documento recebido: {filename}]"
-        if caption.strip():
-            content = f"{content}\n{caption.strip()}"
-
-        logger.info("[Sandbox] Document from %s: %s", phone, filename)
-        exec_id = await astart_execution(phone, "sandbox")
-        try:
-            await atrack_step("webhook_received", {"phone": phone, "media": "document"})
-            contact = agent_handler._get_contact(phone)
-            contact.add_message("user", content, media_type="document", media_path=rel_path,
-                                media_name=file_manager.clean_name(filename) or None)
-            await _broadcast_user_message(phone, content,
-                                          media_type="document", media_path=rel_path)
-
-            abs_path = str(statics_senditems_dir / Path(rel_path).name)
-            transcription = ""
-            if settings.get("document_transcription_enabled", True):
-                try:
-                    transcription = await asyncio.to_thread(
-                        agent_handler.transcribe_document, abs_path, phone, filename, "",
-                    )
-                except Exception as e:
-                    logger.error("[Sandbox] Document transcription failed for %s: %s", phone, e)
-
-            if transcription:
-                doc_prefix = f"[Conteúdo do documento]: {transcription}"
-                new_content = f"{content}\n{doc_prefix}"
-                await asyncio.to_thread(
-                    agent_handler.update_last_user_message_content, phone, new_content,
-                )
-                contact.add_message("transcription", transcription)
-                await ws_manager.broadcast("new_message", {
-                    "phone": phone,
-                    "message": {"role": "transcription", "content": transcription,
-                                "ts": time.time()},
-                })
-
-            replies = await _sandbox_reply(phone)
-            await atrack_step("response_sent", {
-                "phone": phone, "reply_preview": "\n".join(replies)[:200],
-            })
-            await aend_execution(exec_id)
-        except Exception as e:
-            logger.error("[Sandbox] Error processing document: %s", e)
-            await aend_execution(exec_id, error=str(e))
-            return _err(f"Erro ao processar documento: {e}", status=500)
-
-        await _after_send()
-        return _ok({"replies": replies, "phone": phone})
+    @app.put("/api/sandbox/settings")
+    async def sandbox_settings(body: dict):
+        """Sandbox-only AI switch: answers simulated numbers without turning the
+        AI on for real customers (those keep following ``auto_reply``)."""
+        value = body.get("auto_reply")
+        if not isinstance(value, bool):
+            return _err("Campo 'auto_reply' deve ser true ou false.")
+        deps.settings.set("sandbox_auto_reply", value)
+        logger.info("[Sandbox] AI for sandbox numbers %s", "on" if value else "off")
+        return _ok({"sandbox_auto_reply": value})
 
     @app.post("/api/sandbox/clear")
     async def sandbox_clear(body: dict):
-        """Clear conversation history for a sandbox phone number."""
-        phone = (body.get("phone") or "").strip()
-        if phone:
-            agent_handler.clear_conversation(phone)
-        else:
-            agent_handler.clear_all_conversations()
+        """Clear the conversation history of a sandbox number."""
+        phone = _clean_phone(body.get("phone"))
+        if not phone:
+            return _err("Campo 'phone' é obrigatório.")
+        router = _router()
+        if router is not None and not await asyncio.to_thread(router.is_sandbox, phone):
+            return _err("Só é possível limpar conversas de teste do Sandbox.", status=400)
+        await asyncio.to_thread(agent_handler.clear_conversation, phone)
         return _ok({"message": "Conversa limpa."})

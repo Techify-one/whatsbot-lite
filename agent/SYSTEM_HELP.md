@@ -240,6 +240,17 @@ Em **Painel → Agente → Comportamento**, use **Marcar conversas** para marcar
 
 [Abrir estado de leitura]({{base_url}}/painel?aba=agente#mark-conversations)
 
+### Esconder nomes e números dos contatos (gravar vídeo ou compartilhar a tela)
+
+Em **Painel → Agente → Privacidade na tela**, escolha separadamente como aparecem:
+
+- **Nomes dos contatos**: nome completo (padrão), só o primeiro nome ou ocultar o nome.
+- **Números dos contatos**: número completo (padrão), só os 4 últimos dígitos ou ocultar o número.
+
+Clique em **Salvar Configurações**. A escolha vale para a lista de conversas, o topo da conversa aberta, os dados do contato, os nomes de quem escreve em grupos e a pesquisa. Ao digitar um número na pesquisa, ele aparece como pontinhos. Se nome e número estiverem ocultos, a conversa aparece como "Contato oculto". Nada é apagado: só muda o que aparece na tela, e a pesquisa continua achando os contatos normalmente. Para voltar ao normal, escolha de novo as opções "Mostrar".
+
+[Abrir privacidade na tela]({{base_url}}/painel?aba=agente#privacy)
+
 ## Custos e diagnóstico
 
 ### Ver tokens, cache e valores gastos
@@ -279,6 +290,26 @@ A tela só mostra o que é seguro apagar. Conversas, contatos, configurações, 
 Se você quiser acompanhar o espaço, use **Definir um limite de espaço** (em GB) para ver a barra de uso; sem limite, a tela mostra só o total. Quando o limite é definido pela hospedagem, o campo fica bloqueado e a tela avisa.
 
 [Abrir arquivos]({{base_url}}/arquivos)
+
+### Testar o atendimento como se fosse um cliente (Sandbox)
+
+A tela **Sandbox** (menu da engrenagem → **Sandbox**) é o celular de um cliente de mentira. Tudo o que você escreve ali chega ao WhatsBot-Lite exatamente como uma mensagem de WhatsApp de verdade, então valem as mesmas regras: se a IA estiver desligada no sistema ou naquela conversa, ela **não** responde; o agrupamento de mensagens, o "digitando...", os plugins e o download de arquivos funcionam do mesmo jeito.
+
+Passos comuns:
+
+1. Abra o Sandbox, escreva o **Número do cliente** (por exemplo `5511999999999`) e um **Nome**, e clique em **Usar este número**.
+2. Escreva mensagens, envie fotos, vídeos, documentos e áudios gravados, responda a uma mensagem, reaja ou apague uma mensagem sua, como no WhatsApp.
+3. A conversa aparece na lista do painel com a etiqueta **SANDBOX**. O que você responder ali (manualmente ou pela IA) aparece no Sandbox, e não é enviado para o WhatsApp. Mensagens privadas, transcrições e anotações internas ficam só no painel, porque um cliente de verdade não as vê.
+4. No topo do Sandbox, **Configurações** mostra as duas chaves que decidem se a IA responde:
+   - **IA ligada no Sandbox**: liga a IA **só para os números simulados no Sandbox**. Os clientes reais do WhatsApp continuam seguindo **Responder automaticamente** do painel, então dá para testar com a IA desligada para todo mundo. Passe o mouse no **?** para ver o aviso. Se **Responder automaticamente** já estiver ligado no painel, essa chave aparece marcada e travada, porque a IA já responde todos.
+   - **IA desta conversa ligada**: o mesmo botão de IA da conversa no painel, só para este número.
+
+   **Mais configurações** abre o painel.
+5. **Limpar conversa** apaga o histórico do teste. **Parar de simular** faz o número voltar a ser um número comum: as próximas respostas para ele vão para o WhatsApp de verdade.
+
+Se o número escolhido já tiver uma conversa real, o Sandbox avisa antes de começar, porque enquanto ele estiver sendo simulado as respostas para esse número não vão para o WhatsApp.
+
+[Abrir o Sandbox]({{base_url}}/sandbox)
 
 ### Ver o que aconteceu durante uma resposta
 
@@ -455,7 +486,7 @@ O cabeçalho e o rodapé do editor permanecem visíveis enquanto os campos rolam
 
 **Encerramento** também fica aberto, antes de Avançado: preencha **Quando a tarefa está concluída?** e **Quando cancelar ou passar para uma pessoa?** se precisar orientar esses casos. Esses textos são opcionais: sem personalização, valem a conclusão do pedido e as regras padrão de cancelamento, transferência e expiração. Só **Opções avançadas** começa recolhido, agrupando prazo, confiança, exemplos, dados para concluir a tarefa e permissão para grupos. Nome e identificador são gerados a partir da descrição se você não informar nome. Instalar um plugin não habilita suas intenções sozinho.
 
-**IA temporária durante a tarefa:** ao reconhecer uma intenção autorizada, o chat registra uma nota de que a intenção ativou a IA temporariamente. A lista de conversas e o cabeçalho mostram **IA temporária**, com um relógio e o nome da intenção ao passar sobre o indicador. Isso não muda a preferência permanente da IA do contato. Na lista, sem tarefa ativa, o indicador mostra IA OFF quando a detecção está ligada ou o agente geral está desligado; o botão geral identifica separadamente “IA por intenções”, sem sugerir atendimento geral ativo. Enquanto a tarefa aguarda dados, como e-mail ou uma opção de horário, suas próximas mensagens continuam a mesma tarefa; não é necessário repetir o pedido inicial. As notas de ativação e desativação temporária usam o mesmo roxo escuro das transcrições, com texto lilás claro nos dois temas. São internas ao painel, não são enviadas pelo WhatsApp, e continuam no histórico depois de atualizar a página. Quando a tarefa termina, outra nota registra o encerramento e o indicador temporário desaparece. Sem outra intenção reconhecida, o fluxo volta ao silêncio. Uma mensagem realmente enviada por você pode transferir o atendimento para humano; a sincronização da própria resposta do bot não conta como intervenção sua.
+**IA e intenções:** a IA de cada conversa tem só dois estados: ligada (selo verde **IA**) ou desligada (selo vermelho **IA OFF**). Você muda isso com o botão direito na conversa → Ativar IA / Desativar IA. Com a IA da conversa ligada (e a IA geral ligada), ela responde sempre; com ela desligada, não responde nunca. O botão verde no topo da lista é a chave geral: **IA Ativada** ou **IA Desativada** para todas as conversas. A detecção de intenções tem seu próprio liga/desliga e funciona mesmo com a IA geral desligada: quando reconhece uma intenção autorizada numa conversa com a IA desligada, liga a IA dessa conversa, executa a tarefa e, ao terminar (concluída, cancelada, expirada ou transferida), desliga de novo sozinha. Se a IA da conversa já estava ligada por você, ela continua ligada no fim. O chat registra uma nota interna quando a IA é ligada e quando é desligada automaticamente; as notas não são enviadas pelo WhatsApp e continuam no histórico. Enquanto a tarefa aguarda dados, como e-mail ou horário, as próximas mensagens continuam a mesma tarefa. Uma mensagem realmente enviada por você pode transferir o atendimento para humano; a sincronização da própria resposta do bot não conta como intervenção sua.
 
 **Encerramento automático:** a tarefa volta ao silêncio ao concluir o objetivo; com ferramenta/plugin, a IA pede apenas os dados que faltarem e sinaliza a conclusão ao obter o resultado. Sem comprovação da integração, transfere para uma pessoa em vez de afirmar sucesso. A tarefa também para por cancelamento ou intervenção humana. Se você definir uma duração maior que zero, ela também para por prazo vencido; zero (padrão de novas intenções) significa sem vencimento. Isso não liga nem desliga o botão permanente da IA do contato: no modo assistido a autorização é por tarefa. Uma nova solicitação pode iniciar outra tarefa.
 

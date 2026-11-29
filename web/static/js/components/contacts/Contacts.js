@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useState, useEffect, useRef, useCallback } from 'preact/hooks';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import { getContacts, getContact, getContactMessages, markAsRead, markAsUnread, toggleContactAI, getTags, deleteContact, archiveContact, pinContact, checkPhone, lookupContactByPhone, updateContactTags, createTag } from '../../services/api.js';
 import { ContactList } from './ContactList.js';
@@ -9,6 +9,7 @@ import { ContactInfoPanel } from './ContactInfoPanel.js';
 import { ContextMenu } from './ContextMenu.js';
 import { StartChatWarningModal } from './StartChatWarningModal.js';
 import { formatPhoneDisplay } from './utils.js';
+import { privacyFromConfig, maskPhone } from '../../utils/privacy.js';
 import { sameMessage, findDuplicateIndex } from '../../services/messages.js';
 import { applyContactListEvent } from '../../services/contactListEvents.js';
 import nav from '../../utils/navigation.js';
@@ -1149,6 +1150,9 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const info = contactData ? contactData.info || {} : {};
 
   const autoReply = config ? config.auto_reply : false;
+  // Screen privacy (hide names/numbers while recording). Display only.
+  const privacy = useMemo(() => privacyFromConfig(config),
+    [config && config.privacy_name_display, config && config.privacy_phone_display]);
   const handleToggleAutoReply = useCallback(async (newValue) => {
     if (onConfigSave) {
       await onConfigSave({ auto_reply: newValue });
@@ -1173,6 +1177,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
             requestAnimationFrame(() => jumpToMessage(messageId));
           }}
           onSearchBack=${conversationSearch.hide}
+          privacy=${privacy}
           selected=${selected}
           onSelect=${selectContact}
           onContextMenu=${setCtxMenu}
@@ -1184,7 +1189,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
           checkingPhone=${checkingPhone}
           checkPhoneError=${checkPhoneError}
           wsConnected=${wsConnected}
-          autoReply=${autoReply} intentDetection=${!!config?.intent_detection_enabled}
+          autoReply=${autoReply}
           onToggleAutoReply=${handleToggleAutoReply}
           selectionMode=${selectionMode}
           selectedPhones=${selectedPhones}
@@ -1218,6 +1223,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
             ? html`<div class="flex items-center justify-center h-full bg-wa-panel text-wa-secondary animate-pulse-slow text-[14px]">Carregando...</div>`
             : html`<${ContactDetail}
                 phone=${selected}
+                privacy=${privacy}
                 onBack=${() => selectContact(null)}
                 messages=${messages}
                 setContactData=${setContactData}
@@ -1255,6 +1261,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
               isGroup=${contactData && contactData.is_group}
               groupName=${contactData && contactData.group_name}
               avatarV=${contactData && contactData.avatar_v}
+              privacy=${privacy}
               onClose=${() => setShowInfoPanel(false)}
               onSave=${(updatedInfo, updatedTags) => {
                 setContactData(prev => prev ? { ...prev, info: updatedInfo, tags: updatedTags } : prev);
@@ -1307,7 +1314,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
       ${startChatPhone ? html`
         <${StartChatWarningModal}
           phone=${startChatPhone}
-          phoneDisplay=${formatPhoneDisplay(startChatPhone)}
+          phoneDisplay=${privacy.phone === 'full' ? formatPhoneDisplay(startChatPhone) : (maskPhone(startChatPhone, privacy.phone) || 'este número')}
           onConfirm=${() => confirmStartConversation(startChatPhone)}
           onClose=${() => setStartChatPhone(null)}
         />

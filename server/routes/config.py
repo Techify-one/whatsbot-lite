@@ -22,6 +22,17 @@ logger = logging.getLogger(__name__)
 _models_cache: dict[str, Any] = {"data": None, "fetched_at": 0.0}
 _MODELS_CACHE_TTL = 600  # 10 minutes
 
+# Screen privacy (name/number masking in the panel). Unknown values are refused.
+_PRIVACY_OPTIONS: dict[str, frozenset[str]] = {
+    "privacy_name_display": frozenset({"full", "first", "hidden"}),
+    "privacy_phone_display": frozenset({"full", "last4", "hidden"}),
+}
+
+
+def _privacy_value(key: str, value: Any) -> str | None:
+    """Return the option when it is valid for ``key``; ``None`` otherwise."""
+    return value if isinstance(value, str) and value in _PRIVACY_OPTIONS[key] else None
+
 # `/models/user` lists only the models this account may actually call (the
 # provider's guardrail block list is already applied, so editing that list
 # there is enough to hide a model here). `/models` is the unfiltered catalog,
@@ -61,6 +72,12 @@ def register_routes(app, deps):
             "media_autodownload": media_policy.normalize(settings.get("media_autodownload")),
             "disk_limit_gb": _disk_limit_gb(),
             "disk_limit_locked": bool(os.environ.get("WHATSBOT_DISK_LIMIT_GB", "").strip()),
+            "privacy_name_display": _privacy_value(
+                "privacy_name_display", settings.get("privacy_name_display", "full"),
+            ) or "full",
+            "privacy_phone_display": _privacy_value(
+                "privacy_phone_display", settings.get("privacy_phone_display", "full"),
+            ) or "full",
             "auto_reply": settings.get("auto_reply", True),
             "intent_detection_enabled": detection_enabled(settings),
             "intent_classifier": public_config(settings),
@@ -110,6 +127,7 @@ def register_routes(app, deps):
             "low_balance_enabled", "low_balance_threshold",
             "ai_engine_enabled",
             "media_autodownload", "disk_limit_gb",
+            "privacy_name_display", "privacy_phone_display",
             # Religar a IA: só as chaves da regra; last_run é do servidor.
             "ai_reactivation_enabled", "ai_reactivation_unit",
             "ai_reactivation_value", "ai_reactivation_weekdays",
@@ -141,6 +159,10 @@ def register_routes(app, deps):
             elif key.startswith(ai_reactivation.KEY_PREFIX):
                 value = ai_reactivation.clean(key, value)
                 if value is ai_reactivation.INVALID:
+                    continue
+            elif key in _PRIVACY_OPTIONS:
+                value = _privacy_value(key, value)
+                if value is None:
                     continue
             elif key == "disk_limit_gb":
                 if os.environ.get("WHATSBOT_DISK_LIMIT_GB", "").strip():
