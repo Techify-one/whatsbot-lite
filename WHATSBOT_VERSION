@@ -1,6 +1,10 @@
 {
-  "version": "0.3.2",
+  "version": "0.3.3",
   "changelog": [
+    {
+      "version": "0.3.3",
+      "description": "- Sandbox refeito como o celular de um cliente: as mensagens entram pelo mesmo webhook do WhatsApp e seguem todas as configurações (IA do sistema, IA da conversa, agrupamento, plugins, download de mídia)\n- Respostas da IA, envios manuais, arquivos, digitando, leitura, reações e apagar para todos chegam ao Sandbox pelo mesmo caminho do WhatsApp, sem sair para o WhatsApp real\n- Mensagens privadas, transcrições e anotações internas não aparecem mais no Sandbox\n- Nova chave IA ligada no Sandbox: testa a IA só nos números simulados, sem ligar para os clientes reais\n- Conversa simulada marcada com a etiqueta SANDBOX no painel\n- Privacidade na tela: mostrar só o primeiro nome ou os 4 últimos dígitos, ou ocultar nomes e números ao gravar vídeo\n- Intenções: a IA da conversa tem só dois estados; a tarefa liga a IA e a desliga ao terminar, e o agente geral responde quando a IA da conversa está ligada"
+    },
     {
       "version": "0.3.2",
       "description": "- Busca dentro da conversa e cartões de mensagens compartilhadas\n- Ordenação de contatos com não lidas e nome de documentos recebidos\n- Editor de intenções refinado e conversas temporárias de IA mais estáveis\n- Seleção em massa de contatos limitada à busca atual\n- Horário exibido nas mensagens de mídia"
