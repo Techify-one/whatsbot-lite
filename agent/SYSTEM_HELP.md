@@ -297,7 +297,7 @@ A tela **Sandbox** (menu da engrenagem → **Sandbox**) é o celular de um clien
 
 Passos comuns:
 
-1. Abra o Sandbox, escreva o **Número do cliente** (por exemplo `5511999999999`) e um **Nome**, e clique em **Usar este número**.
+1. Abra o Sandbox, escreva o **Número do cliente** (por exemplo `5511999999999`) e um **Nome**, e escolha se a **IA da conversa** começa ligada ou desligada (caixa ao lado do nome) e clique em **Usar este número**. Para mudar depois, use **Configurações → IA desta conversa ligada**.
 2. Escreva mensagens, envie fotos, vídeos, documentos e áudios gravados, responda a uma mensagem, reaja ou apague uma mensagem sua, como no WhatsApp.
 3. A conversa aparece na lista do painel com a etiqueta **SANDBOX**. O que você responder ali (manualmente ou pela IA) aparece no Sandbox, e não é enviado para o WhatsApp. Mensagens privadas, transcrições e anotações internas ficam só no painel, porque um cliente de verdade não as vê.
 4. No topo do Sandbox, **Configurações** mostra as duas chaves que decidem se a IA responde:
@@ -305,7 +305,7 @@ Passos comuns:
    - **IA desta conversa ligada**: o mesmo botão de IA da conversa no painel, só para este número.
 
    **Mais configurações** abre o painel.
-5. **Limpar conversa** apaga o histórico do teste. **Parar de simular** faz o número voltar a ser um número comum: as próximas respostas para ele vão para o WhatsApp de verdade.
+5. **Limpar conversa** abre uma janela com três opções: **Limpar somente no Sandbox** (esvazia só a tela de teste e mantém o histórico no WhatsBot), **Limpar no Sandbox e no WhatsBot** (apaga as mensagens nos dois lugares e mantém o contato) e **Limpar nos dois e apagar o contato** (apaga tudo de uma vez; o contato é criado do zero quando você mandar a próxima mensagem). **Parar de simular** faz o número voltar a ser um número comum: as próximas respostas para ele vão para o WhatsApp de verdade.
 
 Se o número escolhido já tiver uma conversa real, o Sandbox avisa antes de começar, porque enquanto ele estiver sendo simulado as respostas para esse número não vão para o WhatsApp.
 
@@ -479,6 +479,8 @@ Na lista em tabela, clique em **Nova intenção** ou **Editar**: abre um pop-up 
 - **Instruções:** escreva o que o agente deve fazer. Esse conteúdo entra no prompt da tarefa e não é enviado literalmente. O agente pode conversar para obter os dados necessários e volta ao silêncio ao concluir. Para um teste de agendamento, peça explicitamente horários fictícios; isso não cria uma reserva real.
 - **Ferramenta:** selecione explicitamente uma ou mais ferramentas para concluir o pedido.
 - **Plugin:** escolha um plugin ativo com ferramentas. Somente as ferramentas disponíveis desse plugin no momento de salvar serão autorizadas; instalar/ativar um plugin depois não amplia tarefas em andamento.
+
+**Arquivos para enviar:** logo abaixo das instruções, em **Como responder**, clique em **Anexar arquivos** para guardar até 10 arquivos nessa intenção: fotos, vídeos, áudios, PDFs e outros documentos (até 50 MB cada). Cada arquivo ganha um nome, que você pode trocar no próprio campo; dois arquivos não podem ter o mesmo nome. Nas instruções, digite **@** para citar um arquivo: abre uma lista com os arquivos anexados, que vai filtrando enquanto você digita (sem diferença de acento nem maiúscula). Use as setas para escolher e **Enter** ou **Tab** para inserir; **Esc** fecha só a lista. Também dá para clicar no arquivo. O nome citado fica destacado no texto, por exemplo: “Se pedirem o cardápio, envie @Cardápio. Se pedirem o contrato, envie @Contrato”. O botão **Citar com @**, ao lado de cada arquivo, insere a citação onde o cursor estava. Ao renomear um arquivo, as citações dele nas instruções são atualizadas sozinhas. Uma palavra com @ que não corresponde a nenhum arquivo anexado aparece em um aviso abaixo das instruções e não envia nada; um e-mail como contato@empresa.com não conta como citação. A IA só envia os arquivos que as instruções mandam para a situação: você pode anexar 10 e apenas um ser enviado. O arquivo chega ao contato logo depois da mensagem de texto e aparece na conversa como enviado pela IA. Instruções antigas com o formato [arquivo: Nome] continuam valendo; nesse formato, citar um nome que não está anexado faz o salvamento ser recusado com o nome que falta. Fotos JPG e PNG chegam como foto e vídeos MP4, MKV e AVI chegam como vídeo; outros formatos de imagem e vídeo (como WEBP ou MOV) chegam como documento. Use o ícone de abrir para conferir um arquivo e o de lixeira para removê-lo; arquivos removidos ou de intenções excluídas são apagados ao salvar. Os arquivos ficam guardados à parte, não aparecem na tela **Arquivos** e não entram no Importar/Exportar. A IA nunca vê o conteúdo dos arquivos, só o nome e o tipo, então descreva nas instruções o que cada um contém se isso importar.
 
 O cabeçalho e o rodapé do editor permanecem visíveis enquanto os campos rolam. No rodapé ficam **Intenção ativa**, **Cancelar** e **Salvar intenção**. **Cancelar** ou o botão × fecham sem salvar; Escape também fecha quando não há salvamento em andamento.
 

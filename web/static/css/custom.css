@@ -215,6 +215,47 @@ html.dark .ie-error { background: #421f2b; border-color: #854455; color: #ffc3cd
   .ie-footer-actions .ie-button { flex: 1; }
   .ie-action-option { gap: 5px; padding: 10px 5px; font-size: 11px; }
 }
+/* Intention attachments ("Arquivos para enviar"). */
+.ia-block { display: flex; flex-direction: column; gap: 10px; padding-top: 16px; border-top: 1px dashed rgb(var(--ie-line)); }
+.ia-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 500; }
+.ia-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ia-item { display: flex; align-items: center; gap: 12px; padding: 10px; border: 1px solid rgb(var(--ie-line)); border-radius: 9px; background: rgb(var(--ie-field)); }
+.ia-thumb { flex-shrink: 0; width: 46px; height: 46px; border-radius: 7px; object-fit: cover; background: rgb(var(--ie-soft)); }
+.ia-thumb-icon { display: grid; place-items: center; color: rgb(var(--ie-accent, var(--wa-teal))); border: 1px solid rgb(var(--ie-line)); }
+.ia-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.ia-name { display: block; }
+.intent-modal .ia-name .ie-input { padding: 6px 10px; font-weight: 550; }
+.ia-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: rgb(var(--wa-secondary)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ia-meta svg { flex-shrink: 0; width: 14px; height: 14px; }
+.ia-warn { font-size: 11px; color: #a72135; }
+html.dark .ia-warn { color: #ffb4c0; }
+.intent-modal .ia-name .ie-input[aria-invalid='true'] { border-color: #c0364a; }
+.ia-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ia-actions .ie-button { min-height: 32px; padding: 5px 11px; font-size: 12px; }
+.ia-icon-button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid rgb(var(--ie-input-line, var(--ie-line))); border-radius: 7px; color: rgb(var(--wa-secondary)); background: rgb(var(--wa-bg)); }
+.ia-icon-button:hover { color: rgb(var(--wa-text)); border-color: rgb(var(--wa-teal)); }
+.ia-icon-button.is-danger:hover { color: #c0364a; border-color: #c0364a; }
+.ia-icon-button:disabled { opacity: .5; cursor: default; }
+.ia-add { align-self: flex-start; }
+@media (max-width: 767px) {
+  .ia-item { flex-wrap: wrap; }
+  .ia-info { flex-basis: calc(100% - 58px); }
+  .ia-actions { width: 100%; justify-content: flex-end; }
+}
+/* "@" mentions of attached files in the intention instructions. */
+.mt-wrap { position: relative; }
+.mt-mirror { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; color: transparent !important; background: rgb(var(--ie-field)) !important; border-color: transparent !important; box-shadow: none !important; }
+.intent-modal textarea.mt-input { position: relative; background: transparent; }
+.mt-mark { color: transparent; background: rgb(var(--wa-teal) / .2); border-radius: 4px; box-shadow: 0 0 0 1px rgb(var(--wa-teal) / .35); }
+.mt-caption { margin-top: -8px; }
+.mt-popup { position: absolute; z-index: 20; max-height: 260px; overflow-y: auto; padding: 4px; border: 1px solid rgb(var(--ie-input-line, var(--ie-line))); border-radius: 9px; background: rgb(var(--wa-bg)); color: rgb(var(--wa-text)); box-shadow: 0 10px 28px rgb(0 0 0 / .18); }
+.mt-option { display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.mt-option.is-active { background: rgb(var(--wa-teal) / .14); }
+.mt-option-icon { display: grid; place-items: center; flex-shrink: 0; color: rgb(var(--ie-accent, var(--wa-teal))); }
+.mt-option-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.mt-option-kind { flex-shrink: 0; font-size: 11px; color: rgb(var(--wa-secondary)); }
+.mt-empty { padding: 10px; font-size: 12px; line-height: 1.5; color: rgb(var(--wa-secondary)); }
+.mt-hint { margin-top: 4px; padding: 6px 9px 3px; border-top: 1px solid rgb(var(--ie-line)); font-size: 10.5px; color: rgb(var(--wa-secondary)); }
 @media (prefers-reduced-motion: reduce) { .ie-switch, .ie-switch::after { transition: none; } }
 
 /* Stronger field hierarchy without changing the approved vertical flow. */

@@ -4,7 +4,7 @@ export function newIntent() {
   return {id:'', name:'', description:'', positive_examples:[], negative_examples:[], enabled:false,
     priority:0, min_confidence:0.85, contacts:[], allow_all_contacts:false, allow_groups:false, groups:[], tools:[], tool_parameters:{},
     instructions:'', required_capabilities:[], required_data:[], success_criteria:'', cancel_criteria:'', timeout_seconds:0,
-    policy:'owner_approval', ambiguous_policy:'silent', agent_id:null, action_type:'tool', response_text:'', action_plugin_id:null};
+    policy:'owner_approval', ambiguous_policy:'silent', agent_id:null, action_type:'tool', response_text:'', action_plugin_id:null, attachments:[]};
 }
 // UI defaults only: existing definitions and plugin/API defaults remain unchanged.
 export function editorIntent(initial={}) {
@@ -23,6 +23,10 @@ export function normalizeIntent(draft, parameters) {
   }
   if (!data.tool_parameters || Array.isArray(data.tool_parameters) || typeof data.tool_parameters !== 'object') throw Error('Parâmetros devem ser um objeto JSON.');
   data.tools = [...new Set(data.tools || [])];
+  data.attachments = normalizeAttachments(data.attachments);
+  const attached = new Set(data.attachments.map(a => foldName(a.name)));
+  for (const name of citedAttachmentNames((data.response_text || '') + '\n' + (data.instructions || '')))
+    if (!attached.has(foldName(name))) throw Error(`As instruções citam o arquivo “${name}”, que não está anexado.`);
   if (data.action_type === 'text') {
     if (!String(data.response_text || '').trim()) throw Error('Escreva as instruções para a tarefa.');
     data.tools = []; data.tool_parameters = {}; data.required_capabilities = []; data.action_plugin_id = null;
@@ -80,4 +84,118 @@ export function classifierPayload(settings, key='', removeKey=false) {
     if(removeKey) payload.clear_api_key = true;
   }
   return payload;
+}
+
+// Files an intention can send ("Arquivos para enviar"). Same limits as agent/intent_attachments.py.
+export const MAX_ATTACHMENTS = 10;
+export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+const KIND_LABELS = {image:'Foto', video:'Vídeo', audio:'Áudio', document:'Documento'};
+export const attachmentKindLabel = kind => KIND_LABELS[kind] || 'Documento';
+export const foldName = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+export const attachmentCitation = name => '[arquivo: ' + String(name || '').trim() + ']';
+export function citedAttachmentNames(text) {
+  const seen = new Map();
+  for (const match of String(text || '').matchAll(/\[\s*arquivo\s*:\s*([^\]\n]{1,80}?)\s*\]/gi)) {
+    const name = match[1].trim();
+    if (name && !seen.has(foldName(name))) seen.set(foldName(name), name);
+  }
+  return [...seen.values()];
+}
+export function uniqueAttachmentName(wanted, items=[]) {
+  const taken = new Set(items.map(item => foldName(item.name)));
+  const base = String(wanted || '').trim().slice(0, 60) || 'arquivo';
+  if (!taken.has(foldName(base))) return base;
+  for (let n = 2; n < 1000; n++) { const candidate = base.slice(0, 57) + ' ' + n; if (!taken.has(foldName(candidate))) return candidate; }
+  return base.slice(0, 50) + ' ' + Date.now();
+}
+export function normalizeAttachments(items) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length > MAX_ATTACHMENTS) throw Error(`Uma intenção pode ter até ${MAX_ATTACHMENTS} arquivos.`);
+  const seen = new Set();
+  return list.map(item => {
+    const name = String(item?.name || '').replace(/\s+/g, ' ').trim();
+    if (!name) throw Error('Dê um nome a cada arquivo anexado.');
+    if (seen.has(foldName(name))) throw Error(`Há dois arquivos com o nome “${name}”. Use nomes diferentes.`);
+    seen.add(foldName(name));
+    return {id:item.id, name, kind:item.kind, file_name:item.file_name, size:item.size};
+  });
+}
+export function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return value + ' B';
+  if (value < 1024 * 1024) return Math.round(value / 1024) + ' KB';
+  return (value / 1024 / 1024).toFixed(value < 10 * 1024 * 1024 ? 1 : 0).replace('.', ',') + ' MB';
+}
+
+// ── @ mentions of attached files in the instructions ──────────────────
+// "@Tabela de preços": names may contain spaces, so a mention is resolved against
+// the names actually attached (longest first), never by splitting on spaces.
+// An "@" only starts a mention at the beginning or after a non-word character, so
+// "contato@empresa.com" is never read as one.
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const startsMention = (text, at) => text[at] === '@' && (at === 0 || !WORD_CHAR.test(text[at - 1]));
+export const mentionText = name => '@' + String(name || '').trim();
+
+// The "@query" being typed right before the caret, or null.
+export function mentionQuery(text, caret) {
+  const value = String(text || '');
+  const end = Math.max(0, Math.min(caret ?? value.length, value.length));
+  const line = value.slice(0, end).lastIndexOf('\n') + 1;
+  for (let at = end - 1; at >= line && end - at <= 61; at--) {
+    if (value[at] !== '@') continue;
+    if (!startsMention(value, at)) return null;
+    return {start: at, query: value.slice(at + 1, end)};
+  }
+  return null;
+}
+
+// Attachments matching what was typed after "@": name starts with it first, then contains it.
+export function filterAttachments(items, query) {
+  const q = foldName(query);
+  const list = (Array.isArray(items) ? items : []).filter(item => String(item?.name || '').trim());
+  if (!q) return list;
+  const starts = list.filter(item => foldName(item.name).startsWith(q));
+  const words = list.filter(item => !starts.includes(item) && foldName(item.name).split(' ').some(word => word.startsWith(q)));
+  const contains = list.filter(item => !starts.includes(item) && !words.includes(item) && foldName(item.name).includes(q));
+  return [...starts, ...words, ...contains];
+}
+
+// Replace text[start..caret) with "@Name " and return the new text and caret.
+export function applyMention(text, start, caret, name) {
+  const value = String(text || '');
+  const before = value.slice(0, start), after = value.slice(caret);
+  const lead = before && !/\s$/.test(before) ? ' ' : '';
+  const insert = lead + mentionText(name) + (/^[\s.,;:!?)]/.test(after) ? '' : ' ');
+  return {text: before + insert + after, caret: before.length + insert.length};
+}
+
+// Mentions in the text: [{start, end, name}] for attached names, [{start, word}] for the rest.
+export function scanMentions(text, items) {
+  const value = String(text || '');
+  const names = (Array.isArray(items) ? items : []).map(item => String(item?.name || '').trim()).filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  const found = [], unknown = [];
+  for (let at = value.indexOf('@'); at !== -1; at = value.indexOf('@', at + 1)) {
+    if (!startsMention(value, at)) continue;
+    const name = names.find(candidate => {
+      const end = at + 1 + candidate.length;
+      return foldName(value.slice(at + 1, end)) === foldName(candidate) && (end >= value.length || !WORD_CHAR.test(value[end]));
+    });
+    if (name) { found.push({start: at, end: at + 1 + name.length, name}); continue; }
+    const word = (value.slice(at + 1).match(/^[\p{L}\p{N}_-]+/u) || [''])[0];
+    if (word) unknown.push({start: at, word});
+  }
+  return {found, unknown};
+}
+export const mentionedNames = (text, items) => [...new Map(scanMentions(text, items).found.map(m => [foldName(m.name), m.name])).values()];
+export const unknownMentions = (text, items) => [...new Set(scanMentions(text, items).unknown.map(m => m.word))];
+
+// Keep mentions pointing to a file after it is renamed.
+export function renameMentions(text, items, oldName, newName) {
+  const value = String(text || '');
+  if (!String(oldName || '').trim() || !String(newName || '').trim()) return value;
+  const mentions = scanMentions(value, items).found.filter(m => foldName(m.name) === foldName(oldName));
+  let out = value;
+  for (const m of mentions.reverse()) out = out.slice(0, m.start) + mentionText(newName) + out.slice(m.end);
+  return out;
 }

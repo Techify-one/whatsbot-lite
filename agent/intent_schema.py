@@ -24,6 +24,8 @@ class IntentDefinition(BaseModel):
     tools: list[str] = Field(default_factory=list,max_length=30)
     tool_parameters: dict = Field(default_factory=dict)
     instructions: str = Field(default="",max_length=12000)
+    # Files the task may send to the contact; see agent/intent_attachments.py.
+    attachments: list[dict] = Field(default_factory=list,max_length=10)
     required_capabilities: list[str] = Field(default_factory=list,max_length=30)
     required_data: list[str] = Field(default_factory=list,max_length=30)
     success_criteria: str = Field(default="",max_length=3000)
@@ -60,6 +62,12 @@ def validate_definition(data: Any, available_tools: Any, *, plugin_id: Any=None,
         definition['tools']=sorted(names)
         if len(names)>30:
             raise ValueError('O plugin excede o limite de 30 ferramentas por intenção.')
+    from agent import intent_attachments
+    definition["attachments"]=intent_attachments.normalize(definition["attachments"])
+    names={intent_attachments.fold(a["name"]) for a in definition["attachments"]}
+    for cited in intent_attachments.cited_names(definition["response_text"]+"\n"+definition["instructions"]):
+        if intent_attachments.fold(cited) not in names:
+            raise ValueError(f"As instruções citam o arquivo “{cited}”, que não está anexado a esta intenção.")
     if definition["agent_id"] not in (None, "", "default"):
         raise ValueError("Executor não suportado. Use o agente padrão (default).")
     if any(len(x)>2000 for x in definition["positive_examples"]+definition["negative_examples"]):

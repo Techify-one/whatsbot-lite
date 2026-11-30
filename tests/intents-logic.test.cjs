@@ -17,3 +17,39 @@ test('new editor starts with all individuals and automatic execution without ena
 test('editor preserves saved contact scope and approval settings',async()=>{const {editorIntent}=await load();const draft=editorIntent({id:'saved',policy:'owner_approval',allow_all_contacts:false,contacts:['5511999999999'],action_type:'tool'});assert.equal(draft.policy,'owner_approval');assert.equal(draft.allow_all_contacts,false);assert.deepEqual(draft.contacts,['5511999999999']);assert.equal(draft.action_type,'tool');});
 
 test('zero duration is accepted and is the new editor default',async()=>{const {editorIntent,normalizeIntent}=await load();assert.equal(editorIntent().timeout_seconds,0);assert.equal(normalizeIntent({...editorIntent(),id:'address',name:'Address',description:'Address',response_text:'Here'}).timeout_seconds,0);});
+
+test('attachments: citations, unique names and validation before save',async()=>{
+ const {citedAttachmentNames,uniqueAttachmentName,normalizeAttachments,normalizeIntent,editorIntent,attachmentCitation,formatBytes}=await load();
+ assert.deepEqual(citedAttachmentNames('Envie [arquivo: Cardápio] ou [ARQUIVO:cardapio ] e [arquivo: Contrato PDF]'),['Cardápio','Contrato PDF']);
+ assert.equal(attachmentCitation(' Menu '),'[arquivo: Menu]');
+ assert.equal(uniqueAttachmentName('Menu',[{name:'menú'}]),'Menu 2');
+ assert.throws(()=>normalizeAttachments([{id:'a',name:'X'},{id:'b',name:'x'}]));
+ assert.throws(()=>normalizeAttachments([{id:'a',name:'  '}]));
+ assert.throws(()=>normalizeAttachments(Array.from({length:11},(_,i)=>({id:String(i),name:'n'+i}))));
+ const base={...editorIntent(),id:'menu',name:'Menu',description:'Pede o cardápio',attachments:[{id:'f.png',name:' Cardápio ',kind:'image',file_name:'a.png',size:3,extra:1}]};
+ const ok=normalizeIntent({...base,response_text:'Envie [arquivo: cardapio]'});
+ assert.deepEqual(ok.attachments,[{id:'f.png',name:'Cardápio',kind:'image',file_name:'a.png',size:3}]);
+ assert.throws(()=>normalizeIntent({...base,response_text:'Envie [arquivo: Tabela]'}),/Tabela/);
+ assert.deepEqual(editorIntent().attachments,[]);
+ assert.equal(formatBytes(2048),'2 KB');
+});
+
+test('@ mentions: query under the caret, search, insert, scan and rename',async()=>{
+ const m=await load();
+ const items=[{name:'Menu'},{name:'Menu do dia'},{name:'Tabela de preços'},{name:'Contrato'}];
+ assert.deepEqual(m.mentionQuery('Envie @tab',10),{start:6,query:'tab'});
+ assert.equal(m.mentionQuery('contato@empresa.com',19),null);
+ assert.equal(m.mentionQuery('@menu\nnova linha',16),null);
+ assert.deepEqual(m.mentionQuery('(@',2),{start:1,query:''});
+ assert.deepEqual(m.filterAttachments(items,'').map(i=>i.name),items.map(i=>i.name));
+ assert.deepEqual(m.filterAttachments(items,'MENU').map(i=>i.name),['Menu','Menu do dia']);
+ assert.deepEqual(m.filterAttachments(items,'precos').map(i=>i.name),['Tabela de preços']);
+ assert.deepEqual(m.filterAttachments(items,'rat').map(i=>i.name),['Contrato']);
+ assert.deepEqual(m.applyMention('Envie @tab hoje',6,10,'Tabela de preços'),{text:'Envie @Tabela de preços hoje',caret:23});
+ assert.deepEqual(m.applyMention('Envie @',6,7,'Menu'),{text:'Envie @Menu ',caret:12});
+ const text='Envie @menu do dia. Preço: @Tabela de preços, @Foo e contato@x.com e @Menus';
+ assert.deepEqual(m.mentionedNames(text,items),['Menu do dia','Tabela de preços']);
+ assert.deepEqual(m.unknownMentions(text,items),['Foo','Menus']);
+ assert.equal(m.renameMentions(text,items,'Menu do dia','Cardápio'),'Envie @Cardápio. Preço: @Tabela de preços, @Foo e contato@x.com e @Menus');
+ assert.equal(m.renameMentions('@Menu e @Menu do dia',items,'Menu','Capa'),'@Capa e @Menu do dia');
+});

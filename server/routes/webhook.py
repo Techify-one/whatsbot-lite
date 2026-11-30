@@ -960,6 +960,106 @@ def register_routes(app, deps):
         finally:
             state.sending[phone] = False
 
+    async def _send_intent_file(phone: str, attachment: dict):
+        """Send one file attached to an intention, under the same guards as its text.
+
+        The stored file is copied to ``statics/operator`` first: that copy is what the
+        conversation shows (same as a file sent from the panel), and GOWA never sees
+        the private attachment folder.
+        """
+        import shutil
+        from agent import intent_attachments
+        source = intent_attachments.path_for(attachment.get("id"))
+        if source is None:
+            raise RuntimeError("intent_attachment_missing")
+        await _wait_typing_paused(phone)
+        task = intent_repo.active_task(phone)
+        if not task or task['status'] not in {'executing', 'waiting_contact'} or not detection_enabled(settings):
+            raise RuntimeError('intent_no_longer_active')
+        kind = attachment.get("kind") or "document"
+        file_name = file_manager.clean_name(attachment.get("file_name")) or ("arquivo" + source.suffix)
+        operator_dir = deps.statics_senditems_dir
+        dest = operator_dir / f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}{source.suffix}"
+        await asyncio.to_thread(operator_dir.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(shutil.copyfile, source, dest)
+        rel_path = f"statics/operator/{dest.name}"
+        sent_kind = kind
+
+        def guarded_send():
+            nonlocal sent_kind
+            current = intent_repo.get_task(task["id"])
+            if not current or current['status'] not in {'executing', 'waiting_contact'} or not detection_enabled(settings):
+                raise RuntimeError('intent_no_longer_active')
+            if not agent_handler._get_contact(phone).can_send:
+                raise RuntimeError('group_send_not_allowed')
+            try:
+                if kind == "image":
+                    return gowa_client.send_image(phone, str(dest), "")
+                if kind == "video":
+                    return gowa_client.send_video(phone, str(dest), "")
+                if kind == "audio":
+                    return gowa_client.send_audio(phone, str(dest))
+            except GOWASendError as e:
+                # GOWA refused the media itself (format, size, missing ffmpeg for the
+                # video thumbnail/voice conversion): nothing was delivered, so the
+                # same file goes once more as a document, which WhatsApp never converts.
+                if e.error_type != "api":
+                    raise
+                logger.warning("[Intents] %s refused by GOWA for %s, sending as document: %s", kind, phone, e)
+            sent_kind = "document"
+            return gowa_client.send_file(phone, str(dest), "", file_name)
+
+        state.sending[phone] = True
+        pending = asyncio.Event()
+        outgoing_pending[phone] = pending
+        try:
+            try:
+                await asyncio.to_thread(gowa_client.send_chat_presence, phone)
+            except Exception:
+                pass
+            try:
+                send_result = await asyncio.to_thread(guarded_send)
+            except GOWASendError as e:
+                logger.error("[Intents] attachment send failed for %s: %s", phone, e)
+                await asyncio.to_thread(dest.unlink, missing_ok=True)
+                await ws_manager.broadcast("new_message", {
+                    "phone": phone,
+                    "message": {"role": "error", "content": f"Falha ao enviar arquivo: {e}", "ts": time.time()},
+                })
+                raise RuntimeError("intent_send_failed") from None
+            except BaseException:
+                await asyncio.to_thread(dest.unlink, missing_ok=True)
+                raise
+            msg_id = extract_msg_id(send_result)
+            if msg_id:
+                state.processed_messages.add(msg_id)
+            content = {"image": "[Imagem enviada]", "video": "[Vídeo enviado]",
+                       "audio": "[Áudio]"}.get(sent_kind, f"[Documento enviado: {file_name}]")
+            media_name = None if sent_kind in {"image", "video", "audio"} else file_name
+            contact = agent_handler._get_contact(phone)
+            await asyncio.to_thread(contact.add_message, "assistant", content, media_type=sent_kind,
+                                    media_path=rel_path, status="sent", msg_id=msg_id,
+                                    media_name=media_name)
+            await asyncio.to_thread(contact.increment_unread_ai)
+        finally:
+            pending.set()
+            if outgoing_pending.get(phone) is pending:
+                outgoing_pending.pop(phone, None)
+            state.sending[phone] = False
+            try:
+                await asyncio.to_thread(gowa_client.stop_chat_presence, phone)
+            except Exception:
+                pass
+        message = {"role": "assistant", "content": content, "ts": time.time(), "status": "sent",
+                   "msg_id": msg_id, "media_type": sent_kind, "media_path": rel_path, "media_name": media_name}
+        await ws_manager.broadcast("new_message", {"phone": phone, "message": message})
+        await emit_with_filter("message.sent", {
+            "phone": phone, "text": "", "msg_id": msg_id,
+            "media_type": sent_kind, "media_path": rel_path,
+            "source": "ai", "status": "sent", "ts": time.time(),
+        })
+        logger.info("[Intents] attachment (%s) sent to %s", sent_kind, phone)
+
     def _intent_mode(phone: str) -> bool:
         """Inbound text goes to the intent runtime instead of the general AI.
 
@@ -980,7 +1080,8 @@ def register_routes(app, deps):
                 for m in message_repo.get_context(contact.id, 50)
                 if m["role"] in {"user", "assistant", "transcription"}]
 
-    deps.intent_runtime = IntentRuntime(settings, agent_handler, _send_intent_reply)
+    deps.intent_runtime = IntentRuntime(settings, agent_handler, _send_intent_reply,
+                                        send_file=_send_intent_file)
 
     def _schedule_orchestrator(phone: str):
         """Cancel existing orchestrator (unless mid-send) and spawn a new one."""

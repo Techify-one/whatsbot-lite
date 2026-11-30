@@ -99,6 +99,16 @@ Metadados `effect: read|write` e `capability` identificam o tipo e capacidade. F
 - Limites de taxa, timeout e circuito de falhas reduzem chamadas em erro. O orçamento é estimativo, não trava financeira garantida: preços variam e limite do provedor deve ser configurado também. O custo da IA executora é separado.
 - Não existe garantia de exactly-once em serviços externos. Integrações devem implementar idempotência própria e reconciliação de resultado incerto; não repetir operações de escrita após timeout sem verificar o destino.
 
+## Arquivos anexados à intenção
+
+O editor permite anexar até 10 arquivos por intenção (`agent/intent_attachments.py`). Cada um tem um nome único na intenção (comparação sem acento nem maiúscula). As instruções citam o arquivo por `@Nome` (o nome pode ter espaços). O campo de instruções é o `MentionTextarea.js`: `@` no começo da linha ou depois de um caractere que não seja letra/número abre a lista (`mentionQuery`/`filterAttachments` em `intentsLogic.js`, testados em `tests/intents-logic.test.cjs`); a menção é reconhecida pelo nome anexado mais longo que casa (`scanMentions`), então `contato@x.com` e `@Menus` com um arquivo `Menu` não viram citação. Renomear um anexo reescreve as menções dele (`renameMentions`). `@palavra` sem arquivo é só um aviso no editor, porque pode ser um perfil citado de propósito. O formato antigo `[arquivo: nome]` continua aceito, e o backend recusa salvar quando uma citação com colchetes não corresponde a um anexo.
+
+- **Armazenamento**: `storages/intent_files/<uuid><ext>` (ou `WHATSBOT_INTENT_FILES_DIR`). Fica fora de `statics/`, então não é servido pelo `/statics` aberto, não aparece na tela Arquivos e não é apagado por ela. Extensões ativas (`.html`, `.svg`, `.js`...) são gravadas como `.bin`. A definição guarda só `{id, name, kind, file_name, size}`; `kind` e `size` são recalculados do arquivo a cada salvamento.
+- **Limpeza**: ao salvar ou excluir, os arquivos que a definição anterior tinha e que nenhuma intenção usa são apagados na hora (tarefas em andamento também deixam de oferecê-los); uploads de um editor aberto e não salvo são apagados depois de 24 h.
+- **Executor**: o planner recebe `attachments: [{name, type}]` (sem id nem caminho) e pode responder `{"reply", "files": [nomes], "status"}`. O runtime resolve os nomes contra o snapshot da tarefa **e** a definição atual (arquivo removido deixa de ser oferecido). Nome desconhecido não envia nada: vira observação `files_not_available` com os nomes válidos, e o planner tenta de novo dentro do limite de rodadas. Cada arquivo é uma operação idempotente própria (`file:<hash>`), com as mesmas regras de resultado incerto do texto. O contexto da tarefa registra `[Arquivos enviados: ...]` para a IA não reenviar.
+- **Envio** (`_send_intent_file` em `server/routes/webhook.py`): copia o arquivo para `statics/operator/` (é essa cópia que a conversa mostra e que o GOWA recebe), revalida a tarefa e a permissão de envio em grupo imediatamente antes, e chama `send_image` (JPG/PNG até 16 MB), `send_video` (MP4/MKV/AVI), `send_audio` ou `send_file` (o resto, com o nome original). Se o GOWA recusar a foto, o vídeo ou o áudio (erro HTTP da API, por exemplo formato ou falta do ffmpeg para a miniatura do vídeo), o mesmo arquivo vai uma vez como documento; erro de rede não tenta de novo. Passa pelo `gowa_client`, então o Sandbox recebe o arquivo como um cliente. Salva a mensagem `assistant` com `media_type`/`media_path`/`media_name`, emite `new_message` e `message.sent` (`source: "ai"`).
+- **Fora do escopo**: o classificador nunca vê anexos; o conteúdo do arquivo não é lido pela IA; anexos não viajam no Importar/Exportar (a tabela `intents` também não).
+
 ## API administrativa
 
 Todas seguem autenticação do painel e envelope `{ok, data}` ou erro:
@@ -108,6 +118,8 @@ Todas seguem autenticação do painel e envelope `{ok, data}` ou erro:
 - `GET /api/intents/tools`
 - `GET /api/intents/settings`, `PUT /api/intents/settings`: campo `enabled` booleano; não retorna seletor `mode` e rejeita esse parâmetro com HTTP 400. O painel atual salva pelo `PUT /api/config` com `intent_detection_enabled`.
 - `POST /api/intents/test` com `{text, phone}`
+- `POST /api/intents/files` (multipart `file`, até 50 MB): guarda um anexo e devolve `{id, name, kind, file_name, size}`; ele só passa a pertencer a uma intenção quando entra no `attachments` de um `POST`/`PUT`
+- `GET /api/intents/files/{id}` (`?download=true`): serve o anexo ao editor com o mesmo `Content-Type` decidido por `file_manager.preview_mime` e `nosniff`
 - `GET /api/intents/tasks` e `GET /api/intents/decisions` (últimas 200 decisões silenciosas)
 - `POST /api/intents/tasks/{id}/{action}`: `pause`, `cancel`, `transfer`, `approve`
 

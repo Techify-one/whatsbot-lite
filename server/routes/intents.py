@@ -1,7 +1,9 @@
 """Administrative intentions API. Uses the same panel authentication/instance boundary."""
 from typing import Any
 import asyncio
-from fastapi import Request
+from fastapi import Request, UploadFile, File
+from fastapi.responses import FileResponse
+from agent import intent_attachments
 from agent.intent_config import read_config, detection_enabled, get_api_key, get_legacy_api_key, set_api_key, validate_config, cancel_inactive_tasks
 from agent.intent_schema import validate_definition
 from db.repositories import intent_repo
@@ -69,6 +71,56 @@ def register_routes(app: Any,deps: Any) -> None:
         except Exception:
             return _err('Não foi possível atualizar os grupos. Conecte o WhatsApp e tente novamente.', 503)
 
+    def cleanup_files(previous: dict | None = None) -> None:
+        """Drop stored files no intention refers to.
+
+        Files the ``previous`` definition had go at once (a removed file is also
+        revoked for running tasks); other unreferenced files only after a day, so
+        an editor still open keeps its fresh uploads.
+        """
+        keep=intent_attachments.referenced_ids(intent_repo.list_intents())
+        intent_attachments.remove_unreferenced(keep,min_age_seconds=24*3600,
+                                               dropped=intent_attachments.referenced_ids([previous]))
+
+    @app.post('/api/intents/files')
+    async def upload_file(file: UploadFile = File(...)) -> Any:
+        """Store one file for the editor; it is linked to an intention when the intention is saved."""
+        async def chunks():
+            while True:
+                block=await file.read(1024*1024)
+                if not block: return
+                yield block
+        blocks=[]
+        size=0
+        try:
+            async for block in chunks():
+                size+=len(block)
+                if size>intent_attachments.MAX_FILE_BYTES:
+                    raise intent_attachments.AttachmentError(f"O arquivo passa do limite de {intent_attachments.MAX_FILE_BYTES // 1024 ** 2} MB.")
+                blocks.append(block)
+            stored=await asyncio.to_thread(intent_attachments.store,file.filename or 'arquivo',blocks,mime=file.content_type)
+        except intent_attachments.AttachmentError as exc:
+            return _err(str(exc))
+        except OSError:
+            return _err('Não foi possível guardar o arquivo. Verifique o espaço em disco.',500)
+        # Old unsaved uploads (editor closed without saving) are cleaned on the way.
+        await asyncio.to_thread(cleanup_files)
+        return _ok(stored)
+
+    @app.get('/api/intents/files/{file_id}')
+    async def file_preview(file_id:str, download: bool = False) -> Any:
+        """Stream an attachment to the editor (authenticated, unlike /statics)."""
+        path=intent_attachments.path_for(file_id)
+        if path is None: return _err('Arquivo não encontrado.',404)
+        from server import file_manager
+        shown=await asyncio.to_thread(file_manager.preview_mime,path)
+        inline=not download and shown is not None
+        name=next((a.get('file_name') for i in intent_repo.list_intents() for a in i.get('attachments') or []
+                   if a.get('id')==file_id),None) or path.name
+        return FileResponse(str(path),media_type=shown or 'application/octet-stream',filename=name,
+                            content_disposition_type='inline' if inline else 'attachment',
+                            headers={'X-Content-Type-Options':'nosniff','Cache-Control':'private, max-age=60'})
+
     @app.get('/api/intents/tools')
     async def get_tools() -> Any: return _ok(tools())
 
@@ -81,7 +133,9 @@ def register_routes(app: Any,deps: Any) -> None:
             data=validate(body)
             data['plugin_id']=None
             if intent_repo.get_intent(data['id']): return _err('Identificador já cadastrado.',409)
-            return _ok(intent_repo.save_intent(data))
+            saved=intent_repo.save_intent(data)
+            await asyncio.to_thread(cleanup_files)
+            return _ok(saved)
         except (ValueError,TypeError) as exc: return _err(str(exc))
 
     @app.put('/api/intents/{id}')
@@ -106,12 +160,16 @@ def register_routes(app: Any,deps: Any) -> None:
                     intent_repo.transition(task['id'], [task['status']],
                         'paused' if task['payload'].get('outcome_unknown') else 'cancelled')
                     intent_repo.append_audit(task['id'], 'authorization_revoked', {'reason':'intent_permissions_changed'})
-            return _ok(intent_repo.save_intent(data))
+            saved=intent_repo.save_intent(data)
+            await asyncio.to_thread(cleanup_files,old)
+            return _ok(saved)
         except (ValueError,TypeError) as exc: return _err(str(exc))
 
     @app.delete('/api/intents/{id}')
     async def delete(id:str) -> Any:
+        old=intent_repo.get_intent(id)
         intent_repo.delete_intent(id)
+        await asyncio.to_thread(cleanup_files,old)
         return _ok()
 
     @app.get('/api/intents/decisions')
