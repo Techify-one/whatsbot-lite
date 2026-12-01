@@ -26,7 +26,7 @@ Abra o [Whatsbot-lite]({{base_url}}/) pelo endereço HTTPS da sua instalação n
 
 ### Filtrar conversas não lidas
 
-Na [tela inicial de conversas]({{base_url}}/), clique no ícone de balão com um ponto, à direita do campo de pesquisa, para **mostrar só conversas não lidas**. Ao passar o mouse, aparece a dica do botão; quando ativo, ele fica destacado. O filtro inclui os indicadores de mensagens não lidas de clientes, da IA e de menções em grupos, e pode ser combinado com a pesquisa ou com a lista de arquivadas. A lista acompanha as mudanças de leitura: ao ler uma conversa, ela deixa de aparecer no filtro, mas a conversa aberta continua disponível. Clique novamente no ícone para mostrar todas. O filtro não apaga mensagens nem altera o histórico da conversa.
+Na [tela inicial de conversas]({{base_url}}/), clique no ícone de balão com um ponto, à direita do campo de pesquisa, para **mostrar só conversas não lidas**. Ao passar o mouse, aparece a dica do botão; quando ativo, ele fica destacado. O filtro inclui os indicadores de mensagens não lidas de clientes, da IA e de menções em grupos, e pode ser combinado com a pesquisa ou com a lista de arquivadas. Uma conversa que você abre com o filtro ligado **continua na lista mesmo depois de lida**, para você poder voltar nela e marcá-la como não lida de novo (botão direito sobre o contato → **Marcar como não lida**). Ela só sai da lista quando você desligar o filtro e ligá-lo outra vez; aí aparecem apenas as conversas que ainda estão não lidas. Clique novamente no ícone para mostrar todas. O filtro não apaga mensagens nem altera o histórico da conversa.
 
 ### Conversas do WhatsApp
 
@@ -48,9 +48,11 @@ Na [lista de conversas]({{base_url}}/), faça a busca desejada e aguarde o resul
 
 Você pode desmarcar conversas individualmente antes de usar as ações em massa, como ativar ou desativar IA, fixar, marcar leitura, adicionar tags ou arquivar. **Limpar conversas selecionadas** desfaz a seleção. Ao mudar a busca ou alternar entre conversas e arquivadas, a seleção anterior é limpa para evitar ações sobre o resultado antigo. Enquanto a nova lista está carregando, aguarde antes de selecionar.
 
-### Voltar no app instalado no celular
+### Voltar para a lista de conversas
 
-Quando o WhatsBot está instalado na tela inicial do celular (como aplicativo), o botão de voltar do celular e a setinha **←** no canto superior esquerdo fazem a mesma coisa: de dentro de uma conversa ou de uma tela como Configurações, Plugins ou Arquivos, voltam **uma vez** para a lista de conversas. Se o aplicativo foi aberto direto numa conversa (por exemplo, ao tocar numa notificação), voltar também leva à lista em vez de fechar o aplicativo. Com o painel de informações do contato aberto, voltar fecha só o painel. No app instalado, as mensagens também ocupam mais da largura da tela. No navegador comum nada disso muda.
+Em qualquer tela, clique na engrenagem no canto superior direito e escolha **Tela inicial**, o primeiro item do menu, para voltar à [lista de conversas]({{base_url}}/). Se houver uma conversa aberta, ela é fechada e a lista aparece de novo.
+
+No app instalado no celular (WhatsBot na tela inicial do aparelho), o botão de voltar do celular e a setinha **←** no canto superior esquerdo fazem a mesma coisa: de dentro de uma conversa ou de uma tela como Configurações, Plugins ou Arquivos, voltam **uma vez** para a lista de conversas. Se o aplicativo foi aberto direto numa conversa (por exemplo, ao tocar numa notificação), voltar também leva à lista em vez de fechar o aplicativo. Com o painel de informações do contato aberto, voltar fecha só o painel. No app instalado, as mensagens também ocupam mais da largura da tela. No navegador comum nada disso muda.
 
 ### Ler mensagens antigas de uma conversa
 

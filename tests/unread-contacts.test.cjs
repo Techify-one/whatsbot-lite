@@ -29,3 +29,26 @@ test('reading and receiving messages updates the filtered result', async () => {
   assert.equal(filterUnreadContacts([contact], true).length, 1);
   assert.deepEqual(filterUnreadContacts([], true), []);
 });
+
+test('a conversation opened under the filter stays listed after being read', async () => {
+  const { filterUnreadContacts } = await load();
+  const contacts = [
+    { phone: 'a', unread_count: 0 },
+    { phone: 'b', unread_count: 3 },
+    { phone: 'c', unread_count: 0 },
+  ];
+  const kept = new Set(['a']);
+  // 'a' was opened (and read) while the filter was on: it stays, in the original order.
+  assert.deepEqual(filterUnreadContacts(contacts, true, kept).map(c => c.phone), ['a', 'b']);
+  // Marking it unread again keeps it too, and it is not duplicated.
+  contacts[0].unread_count = 1;
+  assert.deepEqual(filterUnreadContacts(contacts, true, kept).map(c => c.phone), ['a', 'b']);
+  // Toggling the filter off and on clears the set: only unread conversations remain.
+  contacts[0].unread_count = 0;
+  assert.deepEqual(filterUnreadContacts(contacts, true, new Set()).map(c => c.phone), ['b']);
+  assert.deepEqual(filterUnreadContacts(contacts, true, null).map(c => c.phone), ['b']);
+  // Filter off ignores the set and returns the same list.
+  assert.equal(filterUnreadContacts(contacts, false, kept), contacts);
+  // A kept phone that is no longer in the list (archived, deleted) is simply absent.
+  assert.deepEqual(filterUnreadContacts(contacts, true, new Set(['gone'])).map(c => c.phone), ['b']);
+});

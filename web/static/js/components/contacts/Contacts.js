@@ -39,12 +39,17 @@ function hydrateMessages(list) {
 
 // ── Main Component ───────────────────────────────────────────────
 
-export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsChanged, contactTagsUpdated, contactAiToggled, messagesRead, messageStatus, messageAction, messageReaction, mediaUpdated, avatarUpdated, groupParticipantsChanged, initialContactId, initialMessageId, wsConnected, wsResyncNonce = 0, contactListEvent = null, config, onConfigSave, onUnreadChange }) {
+export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsChanged, contactTagsUpdated, contactAiToggled, messagesRead, messageStatus, messageAction, messageReaction, mediaUpdated, avatarUpdated, groupParticipantsChanged, initialContactId, initialMessageId, wsConnected, wsResyncNonce = 0, contactListEvent = null, homeSignal = 0, config, onConfigSave, onUnreadChange }) {
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [unreadOnly, setUnreadOnly] = useState(false);
-  useEffect(() => { setSelectedPhones([]); }, [unreadOnly]);
+  // Conversations opened while the unread filter is on: they stay listed after being read
+  // (so they can be marked unread again) until the filter is toggled off and on.
+  const [keptUnread, setKeptUnread] = useState(() => new Set());
+  const keptUnreadRef = useRef(keptUnread);
+  keptUnreadRef.current = keptUnread;
+  useEffect(() => { setSelectedPhones([]); setKeptUnread(new Set()); }, [unreadOnly]);
   const [selected, setSelected] = useState(null);
   const conversationSearch = useConversationSearch(selected);
   const searchScopeActive = !!selected && conversationSearch.phone === selected;
@@ -246,7 +251,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const selectAllContacts = useCallback(() => {
     if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     // getContacts returns the complete filtered result, not a viewport/page.
-    setSelectedPhones([...new Set(filterUnreadContacts(contactsRef.current, unreadOnly).map(c => c.phone))]);
+    setSelectedPhones([...new Set(filterUnreadContacts(contactsRef.current, unreadOnly, keptUnreadRef.current).map(c => c.phone))]);
   }, [unreadOnly]);
   const clearSelection = useCallback(() => { setSelectedPhones([]); setSelectionMode(false); }, []);
 
@@ -511,6 +516,17 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     setSelectedPhones([]);
   }, [showArchived]);
 
+  // Gear menu "Tela inicial" while a conversation is open: the URL goes back to "/" but a
+  // conversation picked by click is not tied to it, so close it here. A fresh mount (coming
+  // from another screen) starts with the current value and does nothing.
+  const homeSeenRef = useRef(homeSignal);
+  useEffect(() => {
+    if (homeSignal === homeSeenRef.current) return;
+    homeSeenRef.current = homeSignal;
+    lastResolvedId.current = null;
+    setSelected(null);
+  }, [homeSignal]);
+
   // Resolve initialContactId → phone when contacts are loaded
   useEffect(() => {
     if (initialContactId == null) {
@@ -661,6 +677,10 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     setLoadingOlder(false);
     setLoadingNewer(false);
     loadingMoreRef.current = false;
+    // Unread filter on: keep this conversation listed once its badges are cleared below.
+    if (unreadOnly) {
+      setKeptUnread(prev => (prev.has(selected) ? prev : new Set(prev).add(selected)));
+    }
     // Clear unread badges immediately in local state (only if page is visible)
     if (pageVisibleRef.current) {
       setContacts(prev => prev.map(c =>
@@ -1164,7 +1184,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
       <!-- Sidebar -->
       <div class="shrink-0 border-r border-wa-border transition-all duration-300 overflow-hidden ${sidebarHidden ? 'lg:w-0 lg:border-r-0' : 'lg:w-[400px]'} ${selected && !searchPanelVisible ? 'hidden lg:flex lg:flex-col' : 'flex flex-col w-full'}">
         <${ContactList}
-          contacts=${filterUnreadContacts(contacts, unreadOnly)}
+          contacts=${filterUnreadContacts(contacts, unreadOnly, keptUnread)}
           unreadOnly=${unreadOnly}
           onToggleUnread=${() => setUnreadOnly(value => !value)}
           loading=${loading}

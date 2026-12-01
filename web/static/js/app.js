@@ -142,7 +142,7 @@ function MenuItem({ active, href, onClick, icon, children }) {
   `;
 }
 
-function GearMenu({ tab, onTabChange, pluginScreens, hasPassword, onLogout, accountUrl }) {
+function GearMenu({ tab, onTabChange, onHome, pluginScreens, hasPassword, onLogout, accountUrl }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -179,6 +179,9 @@ function GearMenu({ tab, onTabChange, pluginScreens, hasPassword, onLogout, acco
       </button>
       ${open ? html`
         <div class="absolute right-0 mt-1 bg-wa-bg rounded-lg shadow-lg border border-wa-border py-1 min-w-[180px] max-h-[80vh] overflow-y-auto">
+          <${MenuItem} active=${tab === 'contacts'} href=${CORE_TAB_PATHS.contacts} onClick=${() => { onHome(); close(); }}
+            icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>`}
+          >Tela inicial</${MenuItem}>
           <${MenuItem} active=${tab === 'dashboard'} href=${CORE_TAB_PATHS.dashboard} onClick=${() => { onTabChange('dashboard'); close(); }}
             icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>`}
           >Painel</${MenuItem}>
@@ -294,6 +297,8 @@ function App({ onLogout, hasPassword }) {
   // the contact list and the open conversation refetch when this changes.
   const [wsResyncNonce, setWsResyncNonce] = useState(0);
   const [contactListEvent, setContactListEvent] = useState(null);
+  // Bumped by the gear menu's "Tela inicial": Contacts closes the open conversation on a change.
+  const [homeNonce, setHomeNonce] = useState(0);
   const wsEverConnectedRef = useRef(false);
   const [pluginScreens, setPluginScreens] = useState([]);
   const [tab, setTabState] = useState(() => tabFromPath([]));
@@ -374,6 +379,11 @@ function App({ onLogout, hasPassword }) {
       window.dispatchEvent(new PopStateEvent('popstate'));
     }
   }, [pluginScreens]);
+
+  const goHome = useCallback(() => {
+    setHomeNonce(n => n + 1);
+    setTab('contacts');
+  }, [setTab]);
 
   useEffect(() => {
     function onPopState() {
@@ -773,7 +783,7 @@ function App({ onLogout, hasPassword }) {
   return html`
     <div class="h-dvh overflow-hidden flex flex-col relative app-safe-area">
       <${InstallPrompt} />
-      <${GearMenu} tab=${tab} onTabChange=${setTab} pluginScreens=${pluginScreens} hasPassword=${hasPassword} onLogout=${onLogout} accountUrl=${config && config.account_url} />
+      <${GearMenu} tab=${tab} onTabChange=${setTab} onHome=${goHome} pluginScreens=${pluginScreens} hasPassword=${hasPassword} onLogout=${onLogout} accountUrl=${config && config.account_url} />
 
       <main class="flex-1 min-h-0 ${tab === 'chat' ? 'overflow-hidden' : 'overflow-auto'} ${tab !== 'contacts' ? 'bg-wa-panel' : ''}">
         ${activePluginScreen
@@ -826,7 +836,7 @@ function App({ onLogout, hasPassword }) {
                   />
                 </div>`
               : tab === 'contacts'
-                ? html`<${Contacts} newMessage=${newMessage} chatPresence=${chatPresence} contactInfoUpdated=${contactInfoUpdated} tagsChanged=${tagsChanged} contactTagsUpdated=${contactTagsUpdated} contactAiToggled=${contactAiToggled} messagesRead=${messagesRead} messageStatus=${messageStatus} messageAction=${messageAction} messageReaction=${messageReaction} mediaUpdated=${mediaUpdated} avatarUpdated=${avatarUpdated} groupParticipantsChanged=${groupParticipantsChanged} initialContactId=${initialContactId} initialMessageId=${initialMessageId} wsConnected=${wsConnected} wsResyncNonce=${wsResyncNonce} contactListEvent=${contactListEvent} config=${config} onConfigSave=${save} onUnreadChange=${refreshUnreadCount} />`
+                ? html`<${Contacts} newMessage=${newMessage} chatPresence=${chatPresence} contactInfoUpdated=${contactInfoUpdated} tagsChanged=${tagsChanged} contactTagsUpdated=${contactTagsUpdated} contactAiToggled=${contactAiToggled} messagesRead=${messagesRead} messageStatus=${messageStatus} messageAction=${messageAction} messageReaction=${messageReaction} mediaUpdated=${mediaUpdated} avatarUpdated=${avatarUpdated} groupParticipantsChanged=${groupParticipantsChanged} initialContactId=${initialContactId} initialMessageId=${initialMessageId} wsConnected=${wsConnected} wsResyncNonce=${wsResyncNonce} contactListEvent=${contactListEvent} homeSignal=${homeNonce} config=${config} onConfigSave=${save} onUnreadChange=${refreshUnreadCount} />`
                 : tab === 'costs'
                   ? html`<div class="page-wrap max-w-5xl mx-auto p-4">
                       <${PageHeader} title="Custos de IA" onBack=${() => setTab('contacts')} />
