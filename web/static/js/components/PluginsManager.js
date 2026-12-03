@@ -8,7 +8,7 @@ import htm from 'htm';
 import { PluginSettingsForm } from './PluginSettingsForm.js';
 import { PluginScreen } from './PluginScreen.js';
 import { authHeaders, handleUnauthorized } from '../services/api.js';
-import { filterPlugins } from '../utils/pluginSearch.js';
+import { filterPlugins, searchTerms, highlightParts, excerptAround, descriptionToShow } from '../utils/pluginSearch.js';
 
 const html = htm.bind(h);
 
@@ -30,6 +30,14 @@ function StatusBadge({ plugin }) {
 }
 
 
+// Texto com os trechos encontrados marcados (estilo Ctrl+F). Sem termos, devolve o texto puro.
+function Highlight({ text, terms }) {
+  if (!terms || !terms.length) return text;
+  return highlightParts(text, terms).map(part => (
+    part.hit ? html`<mark class="plug-hit">${part.text}</mark>` : part.text
+  ));
+}
+
 function RestartBanner() {
   return html`
     <div class="fixed inset-0 bg-black/40 z-[60] flex items-center justify-center">
@@ -50,6 +58,7 @@ function RestartBanner() {
 export function PluginsManager({ onPluginsChanged }) {
   const [plugins, setPlugins] = useState([]);
   const [query, setQuery] = useState('');
+  const [inDescription, setInDescription] = useState(false); // pesquisar também na descrição
   const [apiVersion, setApiVersion] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -255,8 +264,11 @@ export function PluginsManager({ onPluginsChanged }) {
   // (rendered in the modal below instead of the auto-generated settings form).
   const cfgPlugin = settingsOpen ? plugins.find(p => p.id === settingsOpen) : null;
   const cfgScreen = cfgPlugin ? (cfgPlugin.screens || []).find(s => s.config) : null;
-  const filteredPlugins = filterPlugins(plugins, query);
-  const searching = query.trim().length > 0;
+  const terms = searchTerms(query);
+  const filteredPlugins = filterPlugins(plugins, query, { includeDescription: inDescription });
+  const searching = terms.length > 0;
+  // Só destaca a descrição quando ela faz parte da pesquisa.
+  const descTerms = searching && inDescription ? terms : [];
 
   return html`
     <div>
@@ -282,8 +294,16 @@ export function PluginsManager({ onPluginsChanged }) {
 
       <div class="plug-search-row">
         <input type="search" class="wa-field plug-search-input" value=${query}
-          aria-label="Pesquisar plugins" placeholder="Pesquisar por nome, descrição, autor…"
+          aria-label="Pesquisar plugins"
+          placeholder=${inDescription ? 'Pesquisar por título ou descrição…' : 'Pesquisar por título…'}
           onInput=${e => { setQuery(e.target.value); setMenuOpen(null); }} />
+        <label class="plug-switch plug-search-switch"
+          title="Ligado: a pesquisa considera também a descrição de cada plugin">
+          <input type="checkbox" checked=${inDescription} role="switch"
+            onChange=${e => setInDescription(e.target.checked)} />
+          <span class="plug-switch-track" aria-hidden="true"></span>
+          <span class="plug-switch-label">Pesquisar também na descrição</span>
+        </label>
         ${query ? html`<button type="button" class="plug-btn plug-btn--outline"
           onClick=${() => setQuery('')}>Limpar pesquisa</button>` : null}
         <span class="plug-search-count" role="status" aria-live="polite">
@@ -310,12 +330,14 @@ export function PluginsManager({ onPluginsChanged }) {
               <div key=${p.id} class="plug-card">
                 <div class="plug-card-head">
                   <div class="plug-title">
-                    <div class="plug-name">${p.name || p.id}</div>
+                    <div class="plug-name"><${Highlight} text=${p.name || p.id} terms=${terms} /></div>
                     <div class="plug-meta"><code>${p.id}</code>${p.version ? html` · v${p.version}` : null}${p.author ? html` · ${p.author}` : null}</div>
                   </div>
                   <${StatusBadge} plugin=${p} />
                 </div>
-                ${p.description ? html`<p class="plug-desc">${p.description}</p>` : null}
+                ${p.description ? html`<p class="plug-desc"><${Highlight}
+                  text=${descTerms.length ? excerptAround(descriptionToShow(p, descTerms, true), descTerms) : p.description}
+                  terms=${descTerms} /></p>` : null}
                 ${(p.dependencies && p.dependencies.length) ? html`
                   <div class="plug-note">📦 Instala ao ativar: ${p.dependencies.join(', ')}</div>` : null}
                 ${p.load_error ? html`<div class="plug-error">${p.load_error}</div>` : null}

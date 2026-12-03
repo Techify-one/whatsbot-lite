@@ -18,6 +18,7 @@ import { FileManager } from './components/FileManager.js';
 import { Chat } from './components/Chat.js';
 import { SetupWizard } from './components/SetupWizard.js';
 import { LowBalanceModal } from './components/LowBalanceModal.js';
+import { BulkConfirmHost } from './components/BulkConfirmModal.js';
 import { GowaUpdateModal } from './components/GowaUpdateModal.js';
 import { WhatsNewModal } from './components/WhatsNewModal.js';
 import { useWebSocket } from './hooks/useWebSocket.js';
@@ -847,6 +848,8 @@ function App({ onLogout, hasPassword }) {
                     : html`<${Sandbox} />`
         }
       </main>
+
+      <${BulkConfirmHost} />
 
       ${lowBalance ? html`<${LowBalanceModal}
         balance=${lowBalance.remaining}

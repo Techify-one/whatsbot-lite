@@ -143,7 +143,7 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
             <div class="absolute right-0 top-[46px] z-[60] bg-wa-panel rounded-lg shadow-lg border border-wa-border py-[4px] min-w-[238px]">
               <button
                 disabled=${selCount === 0}
-                onClick=${() => { if (confirm(`Ativar a IA para ${selCount} conversa(s) selecionada(s)?`)) { onBulkAI && onBulkAI(true); } closeMenus(); }}
+                onClick=${() => { onBulkAI && onBulkAI(true); closeMenus(); }}
                 class="w-full text-left px-4 py-[10px] text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-3 ${selCount === 0 ? 'opacity-40 cursor-not-allowed text-wa-secondary' : 'text-wa-text'}"
               >
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="#00a884"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
@@ -151,7 +151,7 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
               </button>
               <button
                 disabled=${selCount === 0}
-                onClick=${() => { if (confirm(`Desativar a IA para ${selCount} conversa(s) selecionada(s)?`)) { onBulkAI && onBulkAI(false); } closeMenus(); }}
+                onClick=${() => { onBulkAI && onBulkAI(false); closeMenus(); }}
                 class="w-full text-left px-4 py-[10px] text-[14px] hover:bg-wa-hover transition-colors flex items-center gap-3 ${selCount === 0 ? 'opacity-40 cursor-not-allowed text-wa-secondary' : 'text-wa-text'}"
               >
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="#ef4444"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 13.59L15.59 17 12 13.41 8.41 17 7 15.59 10.59 12 7 8.41 8.41 7 12 10.59 15.59 7 17 8.41 13.41 12 17 15.59z"/></svg>
@@ -193,7 +193,7 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
               ${(bulkTagsOpen && selCount > 0) ? html`
                 <div class="border-t border-wa-border">
                   <button
-                    onClick=${() => { if (confirm(`Remover TODAS as tags de ${selCount} conversa(s) selecionada(s)?`)) onBulkRemoveAllTags && onBulkRemoveAllTags(); }}
+                    onClick=${() => { onBulkRemoveAllTags && onBulkRemoveAllTags(); }}
                     class="w-full text-left px-4 py-[8px] text-[13px] text-wa-text hover:bg-wa-hover transition-colors flex items-center gap-3"
                   >
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="#ef4444"><path d="M19 13H5v-2h14v2z"/></svg>

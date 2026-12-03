@@ -6,6 +6,7 @@ import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import htm from 'htm';
 import { ensureTailwindRuntime } from '../utils/tailwindRuntime.js';
+import { confirmBulk } from '../utils/bulkConfirm.js';
 
 const html = htm.bind(h);
 
@@ -61,7 +62,7 @@ export function PluginScreen({ screen }) {
   }
 
   const apiBase = `/api/plugins/${screen.pluginId}`;
-  return html`<${Component} apiBase=${apiBase} screen=${screen} />`;
+  return html`<${Component} apiBase=${apiBase} screen=${screen} confirmBulk=${confirmBulk} />`;
 }
 
 export default PluginScreen;

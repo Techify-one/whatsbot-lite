@@ -14,6 +14,7 @@ import { sameMessage, findDuplicateIndex } from '../../services/messages.js';
 import { applyContactListEvent } from '../../services/contactListEvents.js';
 import nav from '../../utils/navigation.js';
 import { filterUnreadContacts } from '../../utils/unreadContacts.js';
+import { confirmBulk } from '../../utils/bulkConfirm.js';
 
 // Back to the contact list. Installed app: jump down the history stack (like the system
 // back button) instead of pushing a new "/" entry; the web version keeps the push.
@@ -254,6 +255,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
+    if (!(await confirmBulk(phones.length, { action: enabled ? 'Ativar a IA nas conversas' : 'Desativar a IA nas conversas' }))) return;
     await Promise.all(phones.map(p => toggleContactAI(p, enabled).catch(() => null)));
     setContacts(prev => prev.map(c =>
       phones.includes(c.phone) ? { ...c, ai_enabled: enabled } : c
@@ -268,6 +270,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     const phones = [...selectedPhones];
     if (!phones.length) return;
     const archived = !showArchivedRef.current; // archive when viewing inbox, unarchive when viewing archived
+    if (!(await confirmBulk(phones.length, { action: archived ? 'Arquivar conversas' : 'Desarquivar conversas' }))) return;
     await Promise.all(phones.map(p => archiveContact(p, archived).catch(() => null)));
     setContacts(prev => prev.filter(c => !phones.includes(c.phone)));
     if (phones.includes(selectedRef.current)) {
@@ -311,6 +314,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     const targets = _selectedTargets();
     if (!targets.length) return;
     const allHave = targets.every(c => (c.tags || []).includes(tagName));
+    if (!(await confirmBulk(targets.length, { action: allHave ? `Remover a tag "${tagName}"` : `Adicionar a tag "${tagName}"` }))) return;
     const results = await Promise.all(targets.map(async (c) => {
       const tags = Array.isArray(c.tags) ? c.tags : [];
       const next = allHave
@@ -327,6 +331,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const handleBulkRemoveAllTags = useCallback(async () => {
     const targets = _selectedTargets();
     if (!targets.length) return;
+    if (!(await confirmBulk(targets.length, { action: 'Remover todas as tags' }))) return;
     const results = await Promise.all(targets.map(async (c) => {
       const tags = Array.isArray(c.tags) ? c.tags : [];
       if (!tags.length) return { phone: c.phone, tags };
@@ -341,6 +346,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
+    if (!(await confirmBulk(phones.length, { action: pinned ? 'Fixar conversas' : 'Desafixar conversas' }))) return;
     await Promise.all(phones.map(p => pinContact(p, pinned).catch(() => null)));
     setContacts(prev => sortContacts(prev.map(c =>
       phones.includes(c.phone) ? { ...c, is_pinned: pinned } : c
@@ -351,6 +357,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
+    if (!(await confirmBulk(phones.length, { action: 'Marcar conversas como lidas' }))) return;
     await Promise.all(phones.map(p => markAsRead(p).catch(() => null)));
     setContacts(prev => prev.map(c =>
       phones.includes(c.phone) ? { ...c, unread_count: 0, unread_ai_count: 0, has_unread_mention: false } : c
@@ -361,6 +368,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     const phones = [...selectedPhones];
     if (!phones.length) return;
+    if (!(await confirmBulk(phones.length, { action: 'Marcar conversas como não lidas' }))) return;
     await Promise.all(phones.map(p => markAsUnread(p).catch(() => null)));
     setContacts(prev => prev.map(c =>
       phones.includes(c.phone) ? { ...c, unread_count: Math.max(c.unread_count || 0, 1) } : c
