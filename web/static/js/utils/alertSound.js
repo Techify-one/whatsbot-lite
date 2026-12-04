@@ -2,7 +2,14 @@
  * Plays a two-tone siren alert using the Web Audio API.
  * @param {number} [seconds=5] - Duration in seconds.
  */
+import { playOncePerBrowser } from './soundDedupe.js';
+
 export function playTransferAlert(seconds = 5) {
+  // Várias abas recebem o mesmo evento do WebSocket: só uma toca a sirene.
+  playOncePerBrowser('transfer_alert', () => _playSiren(seconds));
+}
+
+function _playSiren(seconds) {
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   const duration = seconds;
   const beepOn = 0.3;

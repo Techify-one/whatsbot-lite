@@ -11,7 +11,7 @@ import httpx
 from config.settings import LLM_API_BASE_URL
 from server.auth import generate_salt, hash_password
 from server.helpers import _ok, _err, _mask_key
-from server import ai_reactivation, balance_monitor, media_policy
+from server import ai_reactivation, balance_monitor, media_policy, sequential
 from agent import group_mentions
 from agent.intent_config import detection_enabled, public_config, prepare_public_update, cancel_inactive_tasks
 from plugins.events import emit as emit_event, emit_with_filter
@@ -85,6 +85,11 @@ def register_routes(app, deps):
             "message_batch_delay": settings.get("message_batch_delay", 3.0),
             "split_messages": settings.get("split_messages", True),
             "split_message_delay": settings.get("split_message_delay", 2.0),
+            "ai_sequential_enabled": settings.get("ai_sequential_enabled", False),
+            "ai_sequential_mode": settings.get("ai_sequential_mode", "fixed"),
+            "ai_sequential_delay": settings.get("ai_sequential_delay", 2.0),
+            "ai_sequential_delay_min": settings.get("ai_sequential_delay_min", 2.0),
+            "ai_sequential_delay_max": settings.get("ai_sequential_delay_max", 5.0),
             "audio_transcription_mode": settings.get("audio_transcription_mode", "received"),
             "audio_transcription_target": settings.get("audio_transcription_target", "private"),
             "audio_transcription_chat_prefix": settings.get("audio_transcription_chat_prefix", ""),
@@ -121,6 +126,8 @@ def register_routes(app, deps):
             "system_prompt", "auto_reply",
             "max_context_messages", "message_batch_delay",
             "split_messages", "split_message_delay",
+            "ai_sequential_enabled", "ai_sequential_mode", "ai_sequential_delay",
+            "ai_sequential_delay_min", "ai_sequential_delay_max",
             "transfer_alert_enabled", "transfer_alert_duration",
             "group_reply_mode", "bot_phone",
             "max_executions", "default_ai_enabled", "setup_completed",
@@ -156,6 +163,11 @@ def register_routes(app, deps):
             if key == "media_autodownload":
                 # Never store junk: merge over the lean defaults.
                 value = media_policy.normalize(value)
+            elif key.startswith("ai_sequential_"):
+                try:
+                    value = sequential.clean(key, value)
+                except ValueError:
+                    continue
             elif key.startswith(ai_reactivation.KEY_PREFIX):
                 value = ai_reactivation.clean(key, value)
                 if value is ai_reactivation.INVALID:

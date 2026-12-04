@@ -15,7 +15,7 @@ from gowa.client import GOWASendError, extract_msg_id
 from db.repositories import contact_repo, message_repo
 from agent import group_mentions
 from agent.intent_config import detection_enabled
-from server import file_manager, media_policy
+from server import file_manager, media_policy, sequential
 from server.execution import astart_execution, aend_execution, atrack_step, prune_executions
 from server.helpers import _ok, parse_split_reply
 from plugins.events import emit as emit_event, apply_filter, emit_with_filter
@@ -1291,7 +1291,18 @@ def register_routes(app, deps):
             # Consume now: a NEW message arriving during _run_one_cycle goes into a fresh batch
             state.pending_messages.pop(phone, None)
 
-            await _run_one_cycle(phone, items)
+            # Resposta sequencial (anti-bloqueio): ver server/sequential.py.
+            seq_on, seq_mode = sequential.plan(settings)
+            if seq_on:
+                if state.ai_sequential_lock is None:
+                    state.ai_sequential_lock = asyncio.Lock()
+                async with state.ai_sequential_lock:
+                    wait = sequential.delay(settings, seq_mode)
+                    if wait > 0:
+                        await asyncio.sleep(wait)
+                    await _run_one_cycle(phone, items)
+            else:
+                await _run_one_cycle(phone, items)
 
             # If new messages arrived during the SEND phase (when cancellation is blocked),
             # spawn another orchestrator so they get processed.
