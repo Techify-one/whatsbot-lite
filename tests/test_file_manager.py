@@ -447,5 +447,32 @@ check("a document's text loses the label",
 check("empty and missing text are fine", fm.searchable_text("") == "" and fm.searchable_text(None) == "")
 check("brackets the app did not write are kept", fm.searchable_text("pedido [urgente] hoje") == "pedido [urgente] hoje")
 
+section("Space limit (disk_limit_gb)")
+GB = 1024 ** 3
+check("no limit set -> 0", mp.disk_limit_bytes({}) == 0 and mp.disk_limit_bytes({"disk_limit_gb": 0}) == 0)
+check("a limit in GB becomes bytes",
+      mp.disk_limit_bytes({"disk_limit_gb": 1}) == GB and mp.disk_limit_bytes({"disk_limit_gb": 0.5}) == GB // 2)
+check("junk means no limit, never an error",
+      all(mp.disk_limit_bytes({"disk_limit_gb": v}) == 0
+          for v in ("lixo", None, -3, float("nan"), float("inf"), [], {})))
+check("a numeric string is accepted", mp.disk_limit_bytes({"disk_limit_gb": "2"}) == 2 * GB)
+check("nothing is full without a limit", mp.storage_full(10 ** 12, 0) is False)
+check("below the limit is not full", mp.storage_full(GB - 1, GB) is False)
+check("reaching the limit is full (same rule as the red bar)", mp.storage_full(GB, GB) is True)
+check("above the limit is full", mp.storage_full(GB + 1, GB) is True)
+check("the full-disk code and message are stable",
+      mp.STORAGE_FULL_CODE == "storage_full" and "Arquivos" in mp.STORAGE_FULL_MESSAGE)
+
+# used_bytes() must be the same number the "Espaço usado" bar shows, and must
+# follow deletions (that is how freeing space unblocks the download).
+usage = m.usage()
+check("used_bytes matches the Espaço usado total", m.used_bytes(max_age=0) == usage["total_bytes"])
+before = m.used_bytes(max_age=0)
+write(media / "5511999990003" / "2026-10-04" / "big.bin", 4000)
+check("a stale listing is reused within max_age", m.used_bytes(max_age=60) == before)
+check("max_age=0 measures the disk right now", m.used_bytes(max_age=0) == before + 4000)
+(media / "5511999990003" / "2026-10-04" / "big.bin").unlink()
+check("deleting a file lowers it again", m.used_bytes(max_age=0) == before)
+
 print(f"\n{'='*60}\n  {passed} passed, {failed} failed\n{'='*60}")
 sys.exit(1 if failed else 0)

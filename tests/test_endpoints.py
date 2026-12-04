@@ -1671,6 +1671,84 @@ mock_gowa_client.download_media = MagicMock(return_value=_fresh_download("restor
 r = client.post(f"/api/contacts/{_grp}/messages/pol_g_vid/download-media")
 check("group media can be downloaded too", r.status_code == 200)
 
+section("Media blocked by the space limit (Arquivos)")
+# A limit of 1e-9 GB is 1 byte: the app is always "full". Everything the matrix
+# would keep must then be dropped, and Baixar must refuse before touching GOWA.
+_GB = 1024 ** 3
+client.put("/api/config", json={"media_autodownload": {"image": {"group": True, "individual": True}}})
+client.put("/api/config", json={"disk_limit_gb": 0})
+_p = _media_file("g_full_off.jpg")
+_group_media("full_off", "image", _p)
+check("no limit: an image the matrix keeps stays on disk", (PROJECT_ROOT / _p).exists())
+check("no limit: the message keeps its path",
+      bool((_msg_row(_grp, "full_off") or {}).get("media_path")))
+
+client.put("/api/config", json={"disk_limit_gb": 1000})
+_p = _media_file("g_full_roomy.jpg")
+_group_media("full_roomy", "image", _p)
+check("plenty of room: the image stays on disk", (PROJECT_ROOT / _p).exists())
+
+client.put("/api/config", json={"disk_limit_gb": 1e-9})
+client.get("/api/files/usage?refresh=true")
+_p = _media_file("g_full_img.jpg")
+_group_media("full_img", "image", _p)
+_row = _msg_row(_grp, "full_img")
+check("space limit reached: an image the matrix keeps is dropped", not (PROJECT_ROOT / _p).exists())
+check("space limit reached: shown as 'não baixado' (same state as the matrix)",
+      _row is not None and _row.get("media_state") == "discarded" and not _row.get("media_path")
+      and _row.get("media_type") == "image")
+_p = _media_file("g_full_aud.ogg")
+_group_media("full_aud", "audio", _p)
+check("space limit reached: audio is dropped too",
+      not (PROJECT_ROOT / _p).exists()
+      and (_msg_row(_grp, "full_aud") or {}).get("media_state") == "discarded")
+_row = _msg_row(_grp, "full_aud")
+check("space limit reached: the message itself is still saved", _row is not None and _row.get("role") == "user")
+
+# Baixar: blocked with a code the screen turns into a popup, and GOWA is not asked.
+mock_gowa_client.download_media = MagicMock(return_value=_fresh_download("never_used"))
+r = client.post(f"/api/contacts/{_grp}/messages/full_img/download-media")
+_body = r.json()
+check("Baixar with the space full -> 409 storage_full",
+      r.status_code == 409 and _body.get("error_code") == "storage_full", r.text[:200])
+check("the message tells to open Arquivos and delete media",
+      "Arquivos" in _body.get("error", "") and "apague" in _body.get("error", ""))
+check("GOWA is not asked to download", not mock_gowa_client.download_media.called)
+_row = _msg_row(_grp, "full_img")
+check("the message is left as it was", _row is not None and _row.get("media_state") == "discarded")
+(_media_root / _GOWA_DL_DIR / "never_used").unlink(missing_ok=True)
+
+# Freeing space is enough to unblock: set the limit to exactly what is used
+# now (full), then delete a file and try again.
+_filler = _test_dir / "filler.bin"
+_filler.write_bytes(b"f" * 5000)
+_used = client.get("/api/files/usage?refresh=true").json()["data"]["total_bytes"]
+client.put("/api/config", json={"disk_limit_gb": _used / _GB})
+mock_gowa_client.download_media = MagicMock(return_value={
+    "file_path": "storages/whatsbot.db", "filename": "x", "file_size": 1})
+r = client.post(f"/api/contacts/{_grp}/messages/full_img/download-media")
+check("used == limit counts as full (the bar turns red at the same point)",
+      r.status_code == 409 and not mock_gowa_client.download_media.called, r.text[:200])
+_filler.unlink()
+r = client.post(f"/api/contacts/{_grp}/messages/full_img/download-media")
+check("after freeing space the request reaches GOWA again (no stale 'full')",
+      r.status_code != 409 and mock_gowa_client.download_media.called, r.text[:200])
+
+# A message that already has its file never needs room: no popup for it.
+_ind_row = _msg_row(_ind, "pol_i_img")
+check("(setup) a message with its file exists", bool(_ind_row and _ind_row.get("media_path")))
+client.put("/api/config", json={"disk_limit_gb": 1e-9})
+r = client.post(f"/api/contacts/{_ind}/messages/pol_i_img/download-media")
+check("a file already on disk is answered even with the space full",
+      r.status_code == 200 and r.json()["data"].get("already") is True, r.text[:200])
+
+client.put("/api/config", json={"disk_limit_gb": 0})
+mock_gowa_client.download_media = MagicMock(return_value={
+    "file_path": "storages/whatsbot.db", "filename": "x", "file_size": 1})
+r = client.post(f"/api/contacts/{_grp}/messages/full_img/download-media")
+check("no limit: Baixar never answers storage_full", r.status_code != 409, r.text[:200])
+client.put("/api/config", json={"media_autodownload": {}})
+
 section("File manager (API)")
 r = client.get("/api/files/usage")
 check("GET /api/files/usage -> 200", r.status_code == 200)

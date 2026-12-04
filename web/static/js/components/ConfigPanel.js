@@ -813,6 +813,8 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
           aparece na conversa como “não baixado”, com um botão para tentar baixar depois, e a IA
           ainda descreve ou transcreve o conteúdo antes de o arquivo ser descartado.
           Desligar economiza espaço, principalmente em grupos movimentados.
+          Se você definir um limite de espaço em Arquivos, quando ele for atingido nenhum
+          arquivo novo é guardado, mesmo os marcados aqui.
         </p>
         <div class="overflow-x-auto rounded-lg border border-wa-border">
           <table class="w-full text-sm">

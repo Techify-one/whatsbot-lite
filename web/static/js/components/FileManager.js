@@ -158,7 +158,7 @@ function UsageBar({ usage, onLimit }) {
         <div class="mt-3 h-2.5 rounded-full bg-wa-hover overflow-hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(pct)}>
           <div class="h-full ${barColor} transition-all" style="width:${pct}%"></div>
         </div>
-        ${over ? html`<p class="mt-2 text-[12.5px] text-red-600">O limite de espaço foi atingido. Apague arquivos abaixo para liberar espaço.</p>` : null}
+        ${over ? html`<p class="mt-2 text-[12.5px] text-red-600">O limite de espaço foi atingido: os arquivos novos não estão sendo baixados. Apague arquivos abaixo para liberar espaço.</p>` : null}
         ${warn ? html`<p class="mt-2 text-[12.5px] text-amber-700">Seu espaço está acabando. Apague arquivos que não precisa mais.</p>` : null}
       ` : null}
       <dl class="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2 text-[13px]">

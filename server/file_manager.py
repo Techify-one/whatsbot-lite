@@ -354,13 +354,16 @@ class FileManager:
                     # symlinks and special files: never listed
         return entries
 
-    def scan(self, root: str, *, fresh: bool = False) -> list[Entry]:
+    def scan(self, root: str, *, fresh: bool = False, max_age: float | None = None) -> list[Entry]:
+        """Files under a root. ``max_age`` (seconds) overrides the cache lifetime
+        for this call; ``fresh`` (or ``max_age=0``) always walks the disk."""
         if root not in self.roots:
             raise FileAccessError("invalid root")
+        ttl = self._ttl if max_age is None else max_age
         now = time.monotonic()
         with self._lock:
             cached = self._scans.get(root)
-            if cached and not fresh and now - cached[0] < self._ttl:
+            if cached and not fresh and now - cached[0] < ttl:
                 return cached[1]
         entries = self._walk(self.roots[root])
         with self._lock:
@@ -411,6 +414,18 @@ class FileManager:
         out["system_bytes"] = system
         out["total_bytes"] = deletable + system
         return out
+
+    def used_bytes(self, max_age: float | None = None) -> int:
+        """The "Espaço usado" figure (files + system) that the limit is checked against.
+
+        ``max_age`` bounds how old the file listing behind it may be: the
+        webhook accepts a few seconds (it runs for every media message), the
+        Baixar button passes 0 to measure the disk right now.
+        """
+        total = self._system_bytes()
+        for key in ROOTS:
+            total += sum(e.size for e in self.scan(key, max_age=max_age))
+        return total
 
     # ── listing ───────────────────────────────────────────────────────
 

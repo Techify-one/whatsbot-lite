@@ -462,6 +462,8 @@ gatilho é objetivo e independe da IA.
 
 **Mídia recebida pode não ter arquivo.** Por padrão o WhatsBot guarda só áudios; foto, figurinha, vídeo e
 documento são descartados depois que a IA os processou (o usuário muda isso em Painel → Modelos e mídia).
+Quando o limite de espaço definido na tela Arquivos é atingido, o descarte vale para **todo** tipo de mídia,
+inclusive áudio e o que o usuário marcou para guardar.
 Em `message.saved`, `media_type` continua preenchido, mas o arquivo em `media_path` pode ser apagado logo
 em seguida: o payload traz `media_will_discard: true` quando isso vai acontecer. Nunca assuma que
 `media_path` existe no disco depois do handler; copie o arquivo na hora se precisar dele, e trate

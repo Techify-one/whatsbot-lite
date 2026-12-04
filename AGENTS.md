@@ -833,7 +833,30 @@ plugins ficam fora da v1 (entram só no total como "Sistema e dados do app"). Re
 - log só com contagens e bytes, nunca nomes de arquivo.
 
 `WHATSBOT_DISK_LIMIT_GB` (env, vazia = sem limite) alimenta a barra de uso e trava o campo na tela; sem a env, o
-usuário define o limite em `disk_limit_gb` pela própria tela. É só informativo: não bloqueia nada.
+usuário define o limite em `disk_limit_gb` pela própria tela. Além de alimentar a barra de uso, ele **bloqueia
+mídia nova quando é atingido** (ver abaixo).
+
+**Limite de espaço bloqueia o download.** "Atingido" = `used >= limit` (`media_policy.storage_full`), a MESMA regra que
+deixa a barra vermelha, e `used` é o "Espaço usado" da tela (`FileManager.used_bytes` = arquivos recebidos + enviados
++ "sistema"). `media_policy.disk_limit_bytes` é a única leitura do limite (valor lixo/NaN/negativo = sem limite, nunca
+bloqueia). Sem limite nada disso roda: nenhuma varredura extra.
+
+- **Mídia que chega** (`webhook._should_discard`, agora `async`): além da matriz, `_storage_full_now` manda descartar. É o
+  MESMO caminho do descarte da matriz (arquivo some em `_finalize_discards` depois da IA, `media_state='discarded'`,
+  placeholder "não baixado", `media_will_discard: true` para plugins), então a IA ainda descreve/transcreve e nada de
+  texto se perde. A medição roda em `asyncio.to_thread` e aceita a listagem em cache de até 5 s (`max_age`): o
+  webhook roda para toda mídia e não pode varrer o disco a cada uma. Falha ao medir = NÃO descarta (nunca perder mídia
+  por erro). Só entra mídia com arquivo regular dentro de `statics/media` (mesma guarda de sempre); mídia do operador
+  (`is_from_me`) continua fora da política.
+- **Botão Baixar** (`POST .../download-media`): com o espaço cheio responde **409** `{error_code: "storage_full", error}`
+  ANTES de chamar o GOWA. Aqui mede o disco agora (`used_bytes(0)`, sem cache), porque quem acabou de apagar arquivos
+  não pode ouvir "cheio" por um número velho. Mensagem que já tem o arquivo (`already`) responde antes da checagem: não
+  precisa de espaço. O frontend decide pelo `error_code`, nunca pelo texto: `MediaPlaceholder` abre o popup
+  `StorageFullModal` (host único na raiz do `app.js`, lógica em `utils/storageFull.js`) com "Ir para Arquivos".
+- Apagar em Arquivos já invalida o cache (`FileManager.delete`), então liberar espaço destrava o Baixar na hora e as
+  próximas mídias voltam a ser guardadas.
+- Testes: "Media blocked by the space limit" em `tests/test_endpoints.py`, "Space limit" em `tests/test_file_manager.py` e
+  `node --test tests/storage-full.test.cjs`.
 
 | Método | Endpoint | Descrição |
 |--------|----------|-----------|
