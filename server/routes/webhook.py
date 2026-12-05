@@ -10,12 +10,13 @@ import re
 import time
 import uuid
 
-from gowa.client import GOWASendError, extract_msg_id
+from gowa.client import GOWASendError, can_send_with_group_info, extract_msg_id
 
 from db.repositories import contact_repo, message_repo
 from agent import group_mentions
 from agent.intent_config import detection_enabled
-from server import file_manager, media_policy
+from agent.memory import ContactMemory
+from server import file_manager, group_names, media_policy
 from server.execution import astart_execution, aend_execution, atrack_step, prune_executions
 from server.helpers import _ok, parse_split_reply
 from plugins.events import emit as emit_event, apply_filter, emit_with_filter
@@ -1405,6 +1406,32 @@ def register_routes(app, deps):
             if state.processing_tasks.get(phone) is cur:
                 state.processing_tasks.pop(phone, None)
 
+    async def _refresh_message_group(contact: ContactMemory, data: dict, *, inbound: bool) -> None:
+        """Identify a group and reuse the permission lookup to refresh its name."""
+        if not contact.is_group:
+            await asyncio.to_thread(contact.mark_as_group)
+        bot_phone = state.bot_phone if inbound else ""
+        if not bot_phone and contact.group_name:
+            return
+        phone = contact.phone
+        try:
+            info = await group_names.refresh_one(deps, phone)
+            if not contact.group_name:
+                # Legacy/plugin payloads may provide a first name. Don't use
+                # one to rename an existing group (or use the sender's name).
+                for key in ("subject", "group_name", "group_subject", "chat_name"):
+                    name = data.get(key)
+                    if isinstance(name, str) and name.strip():
+                        await group_names.apply_names(deps, {phone: ""}, {phone: name.strip()})
+                        break
+            if info is not None and bot_phone:
+                can_send = can_send_with_group_info(info, bot_phone)
+                if contact.can_send != can_send:
+                    await asyncio.to_thread(contact_repo.update, contact.id, can_send=int(can_send))
+                    contact.can_send = can_send
+        except Exception as exc:
+            logger.debug("[Webhook] Failed to refresh group metadata: %s", exc)
+
     # ── Webhook Endpoint ──────────────────────────────────────────
 
     @app.post("/api/webhook")
@@ -1565,6 +1592,22 @@ def register_routes(app, deps):
                 "raw": data,
             })
             return _ok({"status": "group_participants"})
+
+        if event == "group.info":
+            # GOWA >= 9.8 sends a hint whenever a subject changes. The webhook
+            # is not authenticated: confirm against live metadata, rather than
+            # persisting the payload or replaying an older notification's name.
+            if isinstance(data, dict):
+                phone = data.get("chat_id")
+                name = data.get("name")
+                if group_names.is_group_jid(phone) and isinstance(name, str) and name.strip():
+                    try:
+                        row = await asyncio.to_thread(contact_repo.get_by_phone, phone)
+                        if row and row["group_name"] != name.strip():
+                            await group_names.refresh_one(deps, phone, previous_name=row["group_name"])
+                    except Exception as exc:
+                        logger.debug("[Webhook] Could not confirm group name change: %s", exc)
+            return _ok({"status": "group_info"})
 
         if event == "group.joined":
             await emit_with_filter("group.joined", {
@@ -1901,6 +1944,8 @@ def register_routes(app, deps):
 
             # Save as "assistant" in contact memory (status="operator" to distinguish from AI)
             contact = agent_handler._get_contact(phone)
+            if is_group:
+                await _refresh_message_group(contact, data, inbound=False)
             await asyncio.to_thread(
                 contact.add_message, "assistant", text,
                 media_type=media_type, media_path=media_path, msg_id=msg_id,
@@ -1967,40 +2012,8 @@ def register_routes(app, deps):
             # Log full group payload for debugging field names
             logger.info("[Webhook] Group payload: %s", json.dumps(data, default=str, ensure_ascii=False)[:2000])
 
-            # Ensure group metadata is stored
             contact = agent_handler._get_contact(phone)
-            if not contact.is_group or not contact.group_name:
-                contact.is_group = True
-                # Try to get group name from payload fields (NOT from_name, that's the sender)
-                group_name = (data.get("subject", "")
-                              or data.get("group_name", "")
-                              or data.get("group_subject", "")
-                              or data.get("chat_name", ""))
-                # Fallback: fetch group name from GOWA API
-                if not group_name:
-                    try:
-                        group_name = await asyncio.to_thread(
-                            gowa_client.get_group_name, phone)
-                    except Exception as e:
-                        logger.warning("[Webhook] Failed to fetch group name: %s", e)
-                if group_name:
-                    contact.group_name = group_name
-                    logger.info("[Webhook] Group name resolved: %s -> %s", phone, group_name)
-                else:
-                    logger.warning("[Webhook] Could not resolve group name for %s", phone)
-                contact.save()
-
-            # Check if bot can send in this group
-            if state.bot_phone:
-                try:
-                    can_send = await asyncio.to_thread(
-                        gowa_client.can_bot_send_in_group, phone, state.bot_phone)
-                    if contact.can_send != can_send:
-                        contact.can_send = can_send
-                        contact.save()
-                        logger.info("[Webhook] Group %s can_send updated: %s", phone, can_send)
-                except Exception as e:
-                    logger.warning("[Webhook] Failed to check group send permission: %s", e)
+            await _refresh_message_group(contact, data, inbound=True)
 
             # Prefix message with sender name for group context.
             # Prefer the saved contact name (if the sender exists as a private

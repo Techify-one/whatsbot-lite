@@ -9,7 +9,7 @@ from db.repositories import contact_repo
 from agent import group_mentions
 from gowa import updater as gowa_updater
 from plugins.events import emit as emit_event, emit_with_filter
-from server import ai_reactivation
+from server import ai_reactivation, group_names
 from server.avatars import refresh_and_broadcast
 
 # How often the AI re-enabling rule is evaluated, and the pause after boot. One
@@ -17,8 +17,9 @@ from server.avatars import refresh_and_broadcast
 AI_REACTIVATION_INTERVAL = 60  # seconds
 AI_REACTIVATION_DELAY = 20     # seconds
 
-# How often the background sweep re-checks every contact's avatar for changes.
+# Periodic metadata reconciliation while WhatsApp is connected.
 AVATAR_REFRESH_INTERVAL = 1800  # seconds (30 min)
+GROUP_NAMES_REFRESH_INTERVAL = 60  # seconds
 PORTABILITY_ORPHAN_INTERVAL = 30   # seconds: job running com heartbeat parado
 PORTABILITY_SWEEP_INTERVAL = 3600  # seconds: pacotes vencidos e jobs antigos
 
@@ -221,6 +222,21 @@ async def qr_poll_loop(deps):
             logger.error("QR poll error: %s", e)
         # Poll faster when we don't have a QR yet (waiting for first one)
         await asyncio.sleep(2 if state.qr_data is None and not state.connected else 5)
+
+
+async def group_names_loop(deps) -> None:
+    """Reconcile group renames even when GOWA cannot send (or missed) group.info."""
+    next_check = 0.0
+    while not deps.state.stop_event.is_set():
+        if not deps.state.connected:
+            next_check = 0.0
+        elif time.monotonic() >= next_check:
+            try:
+                await group_names.sync_joined(deps)
+            except Exception as exc:
+                logger.debug("Could not refresh WhatsApp group names: %s", exc)
+            next_check = time.monotonic() + GROUP_NAMES_REFRESH_INTERVAL
+        await asyncio.sleep(5)
 
 
 async def avatar_fetch_task(deps):

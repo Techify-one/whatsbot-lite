@@ -106,3 +106,5 @@ class AppState:
         self.webhook_payloads: deque[dict] = deque(maxlen=50)
         # Login attempts per IP for brute-force protection
         self.login_attempts: dict[str, deque[float]] = {}
+        # Keep name updates and their WS notifications in the same order.
+        self.group_names_lock = asyncio.Lock()

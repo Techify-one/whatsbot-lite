@@ -251,6 +251,31 @@ def update(contact_id: int, **fields) -> None:
         conn.execute(sa_update(contacts).where(contacts.c.id == contact_id).values(**fields))
 
 
+def group_names() -> dict[str, str]:
+    """Stored names by group JID, including archived chats and old untyped rows."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(select(contacts.c.phone, contacts.c.group_name)
+                            .where(contacts.c.phone.endswith("@g.us"))).all()
+    return dict(rows)
+
+
+def update_group_names(changes: dict[str, tuple[str, str]]) -> dict[str, str]:
+    """Update only existing groups whose names still match the pre-fetch snapshot.
+
+    Metadata is not conversation activity: don't change ordering, unread counts,
+    or messages. A slow snapshot must not undo a newer lookup of the same group.
+    """
+    updated: dict[str, str] = {}
+    with get_engine().begin() as conn:
+        for phone, (previous, name) in changes.items():
+            result = conn.execute(sa_update(contacts).where(
+                contacts.c.phone == phone, contacts.c.group_name == previous,
+            ).values(group_name=name, is_group=1))
+            if result.rowcount:
+                updated[phone] = name
+    return updated
+
+
 def increment_unread(contact_id: int, msg_id: str | None = None) -> None:
     """Increment unread_count and optionally track the msg_id."""
     with get_engine().begin() as conn:

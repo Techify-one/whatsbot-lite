@@ -73,6 +73,36 @@ test('pinned echo with nothing to change returns the SAME array (no re-render)',
     assert.equal(r.contacts, l);
 });
 
+test('WhatsApp group rename updates the sidebar and open detail without changing order or history', async () => {
+    const {applyContactListEvent: ap, withGroupName} = await load();
+    const group = '120363000000000001@g.us';
+    const archived = '120363000000000002@g.us';
+    const rows = [...list(), {phone: group, is_group: true, name: 'Nome antigo', group_name: 'Nome antigo', unread_count: 3}];
+    const event = {type: 'group_names', names: {[group]: 'Equipe São Paulo', [archived]: 'Outro grupo'}};
+    const r = ap(rows, event, view({selectedPhone: group}));
+    assert.deepEqual(r.contacts.slice(0, 3), rows.slice(0, 3));
+    assert.equal(r.contacts.length, rows.length);
+    assert.deepEqual(r.contacts[3], {...rows[3], name: 'Equipe São Paulo', group_name: 'Equipe São Paulo'});
+    assert.equal(r.deselect, false);
+    assert.equal(r.refetch, false);
+    assert.equal(ap(r.contacts, event, view()).contacts, r.contacts);
+
+    const detail = {phone: group, is_group: true, group_name: 'Nome antigo', messages: [{content: 'Oi'}]};
+    const updated = withGroupName(detail, event.names);
+    assert.equal(updated.group_name, 'Equipe São Paulo');
+    assert.equal(updated.messages, detail.messages);
+    assert.equal(withGroupName({phone: 'A'}, event.names).group_name, undefined);
+    assert.equal(withGroupName(null, event.names), null);
+});
+
+test('a renamed group can enter or leave active search results', async () => {
+    const {applyContactListEvent: ap} = await load();
+    const group = '120363000000000001@g.us';
+    const r = ap([], {type: 'group_names', names: {[group]: 'Equipe São Paulo'}}, view({search: 'equipe'}));
+    assert.equal(r.refetch, true);
+    assert.equal(r.deselect, false);
+});
+
 test('unknown event or missing phone changes nothing', async () => {
     const {applyContactListEvent: ap} = await load();
     const l = list();

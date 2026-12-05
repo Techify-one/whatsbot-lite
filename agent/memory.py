@@ -115,7 +115,7 @@ class ContactMemory:
         return message_repo.get_all(self.id)
 
     def save(self):
-        """Persist current contact metadata to SQLite."""
+        """Persist contact metadata, except group identity managed by WhatsApp sync."""
         self.updated_at = time.time()
         contact_repo.update(
             self.id,
@@ -125,13 +125,17 @@ class ContactMemory:
             company=self.info.get("company", ""),
             address=self.info.get("address", ""),
             ai_enabled=1 if self.ai_enabled else 0,
-            is_group=1 if self.is_group else 0,
-            group_name=self.group_name,
             is_archived=1 if self.is_archived else 0,
             can_send=1 if self.can_send else 0,
             unread_count=self.unread_count,
             unread_ai_count=self.unread_ai_count,
         )
+
+    def mark_as_group(self) -> None:
+        """Set the conversation type without writing unrelated cached metadata."""
+        if not self.is_group:
+            contact_repo.update(self.id, is_group=1)
+            self.is_group = True
 
     def add_message(self, role: str, content: str, *,
                     media_type: str | None = None, media_path: str | None = None,

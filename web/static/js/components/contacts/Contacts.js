@@ -11,7 +11,7 @@ import { StartChatWarningModal } from './StartChatWarningModal.js';
 import { formatPhoneDisplay } from './utils.js';
 import { privacyFromConfig, maskPhone } from '../../utils/privacy.js';
 import { sameMessage, findDuplicateIndex } from '../../services/messages.js';
-import { applyContactListEvent } from '../../services/contactListEvents.js';
+import { applyContactListEvent, withGroupName, withGroupNames } from '../../services/contactListEvents.js';
 import nav from '../../utils/navigation.js';
 import { filterUnreadContacts } from '../../utils/unreadContacts.js';
 
@@ -83,6 +83,10 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedPhones, setSelectedPhones] = useState([]);
   const pendingWsMessages = useRef({});
+  // Buffer renames only for requests already in flight. Later requests get
+  // the persisted name, including any changes missed while disconnected.
+  const pendingGroupNames = useRef({ list: {}, detail: {} });
+  const groupNamesSeen = useRef(contactListEvent);
   const selectedRef = useRef(null);
   const typingTimers = useRef({});
   const contactsRef = useRef([]);
@@ -417,13 +421,15 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const fetchContacts = useCallback((q = '') => {
     const reqId = ++listReq.current;
     const requestedKey = JSON.stringify([q, showArchivedRef.current]);
+    pendingGroupNames.current.list = {};
     setLoading(true);
     getContacts(q, showArchivedRef.current).then(res => {
       if (reqId !== listReq.current || requestedKey !== filterKeyRef.current) return;
       if (res.ok) {
+        const rows = withGroupNames(res.data, pendingGroupNames.current.list);
         loadedFilterKeyRef.current = requestedKey;
-        setContacts(res.data);
-        contactsRef.current = res.data;
+        setContacts(rows);
+        contactsRef.current = rows;
       }
       setLoading(false);
     }).catch(() => {
@@ -588,6 +594,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     const controller = new AbortController();
     detailAbort.current = controller;
     const reqId = ++detailReq.current;
+    pendingGroupNames.current.detail = {};
 
     // Buffer messages that arrive while the request is in flight.
     const preFetchBuffer = pendingWsMessages.current[phone] || [];
@@ -599,7 +606,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
         // A newer request (another contact, another jump) owns the screen now.
         if (reqId !== detailReq.current || selectedRef.current !== phone) return false;
         if (res && res.ok) {
-          const data = res.data;
+          const data = withGroupName(res.data, pendingGroupNames.current.detail);
           const duringFetch = pendingWsMessages.current[phone] || [];
           const hasNewer = !!data.has_more_after;
           // While the window is not at the live edge, a WS message belongs to
@@ -635,12 +642,20 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     if (phone) loadDetail(phone, { around: null });
   }, [wsResyncNonce]);
 
-  // Contact removed / archived / pinned by something other than this screen (another tab or device, the
-  // server). Our own buttons already update the list locally, so applying their echo is a no-op.
+  // Update the sidebar and open group without reloading its messages. If a
+  // search is active, the server also recomputes which results match.
   useEffect(() => {
     if (!contactListEvent) return;
+    if (contactListEvent.type === 'group_names') {
+      if (groupNamesSeen.current === contactListEvent) return;
+      groupNamesSeen.current = contactListEvent;
+      const { names } = contactListEvent;
+      Object.assign(pendingGroupNames.current.list, names);
+      Object.assign(pendingGroupNames.current.detail, names);
+      setContactData(prev => withGroupName(prev, names));
+    }
     const r = applyContactListEvent(contactsRef.current, contactListEvent, {
-      showArchived: showArchivedRef.current, selectedPhone: selectedRef.current,
+      showArchived: showArchivedRef.current, selectedPhone: selectedRef.current, search: searchRef.current,
     });
     if (r.contacts !== contactsRef.current) {
       contactsRef.current = r.contacts;

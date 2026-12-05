@@ -894,6 +894,19 @@ Leia antes de mexer. As regras que quebram segurança se ignoradas:
 
 [server/avatars.py](server/avatars.py) cacheia as fotos de perfil em disco em `statics/avatars/<phone>.jpg` (servidas pelo mount estático). Como o WhatsApp não emite evento de "foto mudou", a atualização é por re-fetch do GOWA (ao abrir a conversa e numa varredura periódica de fundo — `AVATAR_REFRESH_INTERVAL = 1800s` em [server/background.py](server/background.py)), sobrescrevendo o arquivo só quando os bytes diferem. O frontend faz cache-bust pelo mtime (`avatar_v`); uma mudança dispara o WS `avatar_updated` `{phone, v}` pra atualizar ao vivo sem reload.
 
+## Nomes de grupos
+
+Os nomes são sincronizados em [server/group_names.py](server/group_names.py). A partir do GOWA 9.8, o
+webhook `group.info` (`payload.chat_id`, `payload.name`) sinaliza a troca. O app confirma o nome em
+`GET /group/info` em vez de gravar o texto do webhook não autenticado. Ao abrir um grupo, a mesma consulta
+atualiza o nome e verifica a permissão de envio. `GET /user/my/groups` sincroniza em lote na conexão e
+aproximadamente a cada minuto, inclusive no GOWA 9.6, que não envia o evento. `/chats` pode estar desatualizado.
+
+Somente conversas já conhecidas são atualizadas (inclusive as arquivadas). Nome vazio, descrição (`Topic`),
+grupo ausente do catálogo limitado pelo WhatsApp ou falha de consulta não substituem o nome salvo. O WS
+`group_names_updated` (`{names: {"<jid>": "<nome>"}}`) atualiza a lista e o cabeçalho sem registrar mensagem,
+alterar não lidas ou mudar a posição da conversa.
+
 ## @menções em grupos
 
 [agent/group_mentions.py](agent/group_mentions.py) é o serviço central que conhece os participantes de um grupo e converte menções entre o formato de fio do WhatsApp (`@<número>`) e nomes humanos:
@@ -1374,7 +1387,7 @@ python -c "import uvicorn; from server.dev import app; uvicorn.run(app, host='12
 - GOWA usa `stdout=subprocess.DEVNULL` — NUNCA usar `subprocess.PIPE` sem consumir, causa deadlock no Windows
 - Config auto-salva no shutdown do server (lifespan) e na primeira execução (`Settings.load`)
 - Frontend vendorizado: libs JS em `web/static/vendor/` — sem dependência de CDN em runtime
-- **Permissão de envio em grupo**: a abertura de um grupo consulta o GOWA (`can_bot_send_in_group`) com cache de 60 s e timeout de 4 s, em paralelo com o banco; se o GOWA demorar ou falhar, vale o valor já salvo. O webhook continua atualizando o valor a cada mensagem do grupo
+- **Permissão de envio em grupo**: a abertura de um grupo reutiliza a consulta de nome (`/group/info`), com cache de 15 s e timeout de 4 s, em paralelo com o banco. Se o GOWA demorar ou falhar, vale o valor salvo. A entrada de mensagens do grupo continua atualizando a permissão.
 - **Sockets fantasma no Windows**: ao reiniciar frequentemente, portas podem ficar presas em LISTENING com PIDs inexistentes. Use porta alternativa ou reinicie o PC
 - **`windows_start.bat` mata processos**: o bat já executa `taskkill` para gowa.exe e uvicorn.exe antes de iniciar. No Linux, o `linux_start.sh` faz `pkill -f bin/gowa` no fim de cada iteração do loop pra liberar a porta antes de relançar; pra parar manualmente, `pkill -f "uvicorn server.dev"` + `pkill -f bin/gowa`
 - **GOWA `/chats` limit máximo**: `GET /chats?limit=N` retorna HTTP 400 para valores acima de ~200. Usar `limit=100` como máximo seguro

@@ -1011,7 +1011,8 @@ check("POST /sandbox/clear (no phone) -> 400", r.status_code == 400)
 # ═══════════════════════════════════════════════════════════════════
 section("Frontend SPA Routes")
 
-for path in ["/", "/painel", "/sandbox", "/costs", "/arquivos"]:
+for path in ["/", "/painel", "/sandbox", "/costs", "/arquivos", "/intents", "/intents/padrao",
+             "/intents/padrao?vista=tasks", "/intents/padrao/novo/edit", "/intents/padrao/agendar_reuniao/edit"]:
     r = client.get(path)
     check(f"GET {path} -> 200", r.status_code == 200)
 

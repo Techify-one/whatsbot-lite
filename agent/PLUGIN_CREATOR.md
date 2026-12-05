@@ -280,7 +280,10 @@ comprova esse fluxo.
 
 A tela é Preact + HTM sem build e recebe `apiBase` automaticamente. Inclua o token nas chamadas e no
 WebSocket. Para atualização ao vivo, abra `/ws?token=<token>`, trate mensagens JSON no formato
-`{event, data}` e feche o socket no cleanup do `useEffect`.
+`{event, data}` e feche o socket no cleanup do `useEffect`. Se a tela exibe nomes de grupos, o evento
+`group_names_updated` traz `data.names`, um mapa de JID do grupo para o novo nome confirmado no WhatsApp.
+O nome do grupo não é `ctx.contact.info.name`: é `ctx.contact.group_name` e sua gravação pertence à
+sincronização do core, não ao plugin.
 
 ### Contrato de qualidade visual
 

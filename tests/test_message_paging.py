@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -163,16 +163,18 @@ from starlette.testclient import TestClient  # noqa: E402
 from config.settings import Settings  # noqa: E402
 from agent.handler import AgentHandler  # noqa: E402
 from server.app import create_app  # noqa: E402
+from server.state import AppState  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402
 
 gowa_client = MagicMock()
-gowa_client.can_bot_send_in_group = MagicMock(return_value=True)
-app = create_app(
-    settings=Settings(),
-    gowa_manager=MagicMock(),
-    gowa_client=gowa_client,
-    agent_handler=AgentHandler(api_key="x", system_prompt="t", max_context_messages=10, model="m"),
-)
+state = AppState()
+with patch("server.app.AppState", return_value=state):
+    app = create_app(
+        settings=Settings(),
+        gowa_manager=MagicMock(),
+        gowa_client=gowa_client,
+        agent_handler=AgentHandler(api_key="x", system_prompt="t", max_context_messages=10, model="m"),
+    )
 
 
 @asynccontextmanager
@@ -260,21 +262,6 @@ import server.routes.contacts as contacts_routes  # noqa: E402
 group = contact_repo.get_or_create("120363000000000001@g.us")
 contact_repo.update(group["id"], is_group=1)
 
-# The route reads state.bot_phone; find the AppState it closed over.
-closure_state = None
-for route in app.routes:
-    if getattr(route, "path", "") == "/api/contacts/{phone}":
-        for cell in (route.endpoint.__closure__ or ()):
-            try:
-                v = cell.cell_contents
-            except ValueError:
-                continue
-            if v.__class__.__name__ == "AppState":
-                closure_state = v
-        break
-check("app state reachable for the group test", closure_state is not None)
-
-
 async def _open_group():
     """Open the group once through the ASGI app inside a single event loop and
     return (response, seconds). Unlike TestClient (one loop per request, whose
@@ -287,52 +274,49 @@ async def _open_group():
         return r, time.perf_counter() - t
 
 
-if closure_state is not None:
-    closure_state.bot_phone = "5511000000000"
+state.bot_phone = "5511000000000"
+gowa_client.get_group_info.reset_mock()
+gowa_client.get_group_info.return_value = {
+    "Name": "Grupo atual", "IsAnnounce": True,
+    "Participants": [{"PhoneNumber": "5511000000000@s.whatsapp.net", "IsAdmin": False}],
+}
+r1, _ = asyncio.run(_open_group())
+r2, _ = asyncio.run(_open_group())
+check("group can_send reflects GOWA", r1.json()["data"]["can_send"] is False)
+check("the group name and permission share a cached lookup",
+      r2.json()["data"]["group_name"] == "Grupo atual" and gowa_client.get_group_info.call_count == 1)
 
-    contacts_routes._can_send_cache.clear()
-    contacts_routes._can_send_failed_at.clear()
-    gowa_client.can_bot_send_in_group.reset_mock()
-    gowa_client.can_bot_send_in_group.side_effect = None
-    gowa_client.can_bot_send_in_group.return_value = False
-    r1, _ = asyncio.run(_open_group())
-    r2, _ = asyncio.run(_open_group())
-    check("group can_send reflects GOWA", r1.json()["data"]["can_send"] is False)
-    check("permission lookup is cached between opens",
-          gowa_client.can_bot_send_in_group.call_count == 1,
-          str(gowa_client.can_bot_send_in_group.call_count))
+# A GOWA that hangs longer than the timeout must not hold the chat hostage.
+hang = 2.5
 
-    # A GOWA that hangs longer than the timeout must not hold the chat hostage.
-    contacts_routes._can_send_cache.clear()
-    contacts_routes._can_send_failed_at.clear()
-    contacts_routes._CAN_SEND_TIMEOUT = 0.6
-    hang = 2.5
 
-    def _slow(*a, **k):
-        time.sleep(hang)
-        return True
-    gowa_client.can_bot_send_in_group.side_effect = _slow
+def _slow(*a, **k):
+    time.sleep(hang)
+    return {"Name": "Grupo atrasado", "IsAnnounce": False}
+
+
+gowa_client.get_group_info.side_effect = _slow
+with patch.multiple(contacts_routes, _GROUP_METADATA_TTL=0, _GROUP_METADATA_TIMEOUT=0.6):
     r3, elapsed = asyncio.run(_open_group())
     check("slow GOWA: conversation still opens", r3.status_code == 200)
     check("slow GOWA: answered at the timeout, not after the hang",
           elapsed < hang - 0.8, f"{elapsed:.2f}s (hang {hang}s, timeout 0.6s)")
-    check("stored permission is used when the lookup times out",
-          r3.json()["data"]["can_send"] is False)
+    check("stored permission and name survive a timeout",
+          r3.json()["data"]["can_send"] is False and r3.json()["data"]["group_name"] == "Grupo atual")
 
-    # After a timeout GOWA is not asked again right away (no pile of blocked threads).
-    calls_before = gowa_client.can_bot_send_in_group.call_count
-    r3b, elapsed_b = asyncio.run(_open_group())
+    # Reopening immediately after a timeout must not start another blocked worker.
+    calls_before = gowa_client.get_group_info.call_count
+    _, elapsed_b = asyncio.run(_open_group())
     check("after a failure the lookup is paused briefly",
-          gowa_client.can_bot_send_in_group.call_count == calls_before and elapsed_b < 1.0,
-          f"{gowa_client.can_bot_send_in_group.call_count - calls_before} extra calls, {elapsed_b:.2f}s")
+          gowa_client.get_group_info.call_count == calls_before and elapsed_b < 1.0,
+          f"{gowa_client.get_group_info.call_count - calls_before} extra calls, {elapsed_b:.2f}s")
 
-    # A GOWA error must not break the open either.
-    contacts_routes._can_send_cache.clear()
-    contacts_routes._can_send_failed_at.clear()
-    gowa_client.can_bot_send_in_group.side_effect = RuntimeError("boom")
+# A GOWA error must not break the open either.
+gowa_client.get_group_info.side_effect = RuntimeError("boom")
+with patch.multiple(contacts_routes, _GROUP_METADATA_TTL=0, _GROUP_METADATA_BACKOFF=0):
     r4, _ = asyncio.run(_open_group())
-    check("GOWA error: conversation still opens", r4.status_code == 200)
-    closure_state.bot_phone = ""
+check("GOWA error: conversation still opens", r4.status_code == 200)
+state.bot_phone = ""
 
 print(f"\nRESULTS: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

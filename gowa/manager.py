@@ -139,6 +139,7 @@ class GOWAManager:
             "message.deleted",
             "message.ack",
             "chat_presence",
+            "group.info",  # Group renames since 9.8; older GOWA ignores this entry.
             "group.participants",
             "group.joined",
             "call.offer",

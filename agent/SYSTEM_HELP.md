@@ -69,6 +69,10 @@ O atalho de busca do navegador (Ctrl+F) só encontra o que já está carregado n
 
 [Abrir conversas]({{base_url}}/)
 
+### Atualizar o nome de um grupo
+
+Mude o nome nas informações do grupo no **WhatsApp do celular**. Com o WhatsApp conectado, o novo nome aparece na [lista de conversas]({{base_url}}/) e no topo do grupo aberto. Em algumas instalações, a atualização pode levar cerca de um minuto. Se ainda aparecer o nome antigo, abra a conversa do grupo para consultar o WhatsApp novamente. Não é preciso mandar uma mensagem nem recriar a conversa: o histórico, as tags e as configurações do grupo são mantidos.
+
 ### Abrir a conversa de quem falou em um grupo
 
 Dentro de um grupo, o nome de quem enviou cada mensagem aparece acima do texto. Quando o nome está em azul e fica sublinhado ao passar o mouse, clique nele para falar com essa pessoa em particular:
@@ -468,6 +472,14 @@ para aparecer devido ao cache da consulta. Abra [Atualizar WhatsBot-Lite]({{base
 ## Atendimento por intenções
 
 Abra a engrenagem → **Intenções** para configurar a classificação silenciosa e tarefas temporárias: [Abrir Intenções]({{base_url}}/intents).
+
+Para comparar o novo layout, abra engrenagem → **Intenções (novo padrão)**: [Abrir a nova tela]({{base_url}}/intents/padrao). O link **Versão atual** volta ao layout original. As duas telas usam as mesmas intenções e tarefas: o que for salvo ou excluído em uma também muda na outra.
+
+Na nova tela, use a busca, **Situação**, **Tipo de ação** e **Filtros**. A busca, os filtros, a ordem e a página acompanham o endereço copiado. **Colunas** guarda suas preferências neste navegador; também é possível clicar com o botão direito no título da coluna para movê-la, ocultá-la ou ajustar a largura. Clique numa linha para editar, ou use **⋯** para ativar, desativar ou excluir. Excluir não tem restauração.
+
+**Nova intenção** e a edição abrem uma página com **Salvar** no topo: [Criar intenção]({{base_url}}/intents/padrao/novo/edit). Use **Salvar** ou **Ctrl+S**; antes de sair com mudanças não salvas, a página pede confirmação. Na seção **Arquivos para enviar**, use **Adicionar** e **Anexar arquivos**. Para ajustar como a tarefa termina, abra **Encerramento → Personalizar**. A descrição abaixo sobre o editor em janela vale apenas para a versão atual.
+
+Na navegação da nova tela, abra [Teste de classificação]({{base_url}}/intents/padrao?vista=test) para testar sem executar, [Tarefas e aprovações]({{base_url}}/intents/padrao?vista=tasks) para abrir uma tarefa e revisar a operação antes de aprovar, ou [Decisões]({{base_url}}/intents/padrao?vista=decisions) para consultar as últimas classificações.
 
 A **detecção de intenções** tem seu próprio interruptor, separado de **Ativar agente de IA para responder mensagens**, na aba Agente. O antigo seletor de modos foi removido: somente os checkboxes atuais controlam a ativação. Com a detecção ligada, o sistema trata somente intenções cadastradas e volta ao silêncio ao concluir a tarefa. Desligar a detecção não muda a preferência do agente geral; ela volta a valer conforme seu checkbox. Enquanto a detecção está ligada, não há atendimento geral como alternativa: sem intenção correspondente e sem tarefa em andamento, a mensagem é guardada, mas não recebe resposta. Um **“oi”** sozinho, por exemplo, não inicia atendimento quando não corresponde a uma intenção cadastrada. Falha no classificador ou confiança insuficiente também mantêm o silêncio, sem chamar o agente geral.
 

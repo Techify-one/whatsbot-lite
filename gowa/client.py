@@ -35,6 +35,33 @@ def extract_msg_id(response: dict | None) -> str | None:
     return None
 
 
+def group_name_from_info(info: object) -> str:
+    """Read a WhatsApp group subject, never its description (``Topic``)."""
+    if not isinstance(info, dict):
+        return ""
+    for key in ("Name", "name", "subject", "GroupName", "group_name"):
+        value = info.get(key)
+        if isinstance(value, dict):
+            value = value.get("Name") or value.get("name")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def can_send_with_group_info(info: dict, bot_phone: str) -> bool:
+    """Apply the group send-permission rule to metadata already fetched."""
+    if not info.get("IsAnnounce", False):
+        return True
+    participants = info.get("Participants", [])
+    if not participants:
+        return True
+    for p in participants:
+        phone_number = p.get("PhoneNumber", "")
+        if bot_phone in phone_number:
+            return bool(p.get("IsAdmin", False) or p.get("IsSuperAdmin", False))
+    return False
+
+
 class GOWASendError(Exception):
     """Raised when sending a message via GOWA fails."""
 
@@ -594,58 +621,29 @@ class GOWAClient:
             jid = row.get("JID") or row.get("jid") or row.get("group_id") or row.get("id")
             if not isinstance(jid, str) or not jid.endswith("@g.us"):
                 continue
-            metadata = row.get("GroupName") or row.get("group_name") or {}
-            nested = metadata.get("Name") or metadata.get("name") if isinstance(metadata, dict) else metadata
-            name = row.get("Name") or row.get("name") or row.get("subject") or nested or jid
-            groups[jid] = {"id": jid, "name": str(name)}
+            groups[jid] = {"id": jid, "name": group_name_from_info(row) or jid}
         return sorted(groups.values(), key=lambda group: (group["name"].casefold(), group["id"]))
 
     def get_group_info(self, group_jid: str) -> dict | None:
         """Get full group metadata including announce mode and participants."""
         try:
-            result = self._request("GET", f"/group/info?group_id={group_jid}")
+            result = self._request("GET", "/group/info", params={"group_id": group_jid})
             if result and isinstance(result, dict):
-                return result.get("results", result)
+                info = result.get("results", result)
+                if isinstance(info, dict):
+                    return info
         except Exception as e:
             logger.warning("[GOWA] get_group_info failed for %s: %s", group_jid, e)
         return None
 
     def get_group_name(self, group_jid: str) -> str:
         """Get a group's name/subject via GOWA group info endpoint."""
-        info = self.get_group_info(group_jid)
-        if info and isinstance(info, dict):
-            name = (info.get("Name", "")
-                    or info.get("name", "")
-                    or info.get("subject", "")
-                    or info.get("Topic", ""))
-            if name:
-                return name
-        return ""
+        return group_name_from_info(self.get_group_info(group_jid))
 
     def can_bot_send_in_group(self, group_jid: str, bot_phone: str) -> bool:
-        """Check if bot can send messages in a group.
-
-        Returns False only if the group is in announce mode and bot is not admin.
-        Defaults to True on any API failure to avoid false lockouts.
-        """
+        """Check send permission; default to True if no group metadata is available."""
         info = self.get_group_info(group_jid)
-        if not info:
-            return True
-
-        if not info.get("IsAnnounce", False):
-            return True
-
-        # Announce mode: check if bot is admin
-        participants = info.get("Participants", [])
-        if not participants:
-            return True
-
-        for p in participants:
-            phone_number = p.get("PhoneNumber", "")
-            if bot_phone in phone_number:
-                return bool(p.get("IsAdmin", False) or p.get("IsSuperAdmin", False))
-
-        return False
+        return can_send_with_group_info(info, bot_phone) if info else True
 
     def is_chat_archived(self, jid: str) -> bool:
         """Check if a specific chat is archived in WhatsApp."""

@@ -1,8 +1,21 @@
-// What the contact list does when the server says a contact was deleted / archived / pinned by something
-// other than this screen (another tab or device, the server itself). Pure: no DOM, no Preact.
+// What the contact list does when a conversation changes elsewhere (another tab, WhatsApp
+// or the server itself). Pure: no DOM, no Preact.
 // Tested with: node --test tests/contactListEvents.test.cjs
 //
 // Our own buttons already update the list locally, so applying the echo of those events must be a no-op.
+
+export function withGroupName(contact, names, listEntry = false) {
+  const name = contact && names?.[contact.phone];
+  if (typeof name !== 'string' || !name ||
+      (contact.is_group && contact.group_name === name && (!listEntry || contact.name === name))) return contact;
+  return { ...contact, is_group: true, group_name: name, ...(listEntry ? { name } : {}) };
+}
+
+export function withGroupNames(contacts, names) {
+  if (!names || !Object.keys(names).length) return contacts;
+  const updated = contacts.map(c => withGroupName(c, names, true));
+  return updated.some((c, i) => c !== contacts[i]) ? updated : contacts;
+}
 
 function sortContacts(list) {
   return [...list].sort((a, b) => {
@@ -15,16 +28,25 @@ function sortContacts(list) {
 
 /**
  * @param {Array} contacts      current list
- * @param {{type:string, phone:string, archived?:boolean, pinned?:boolean}} event
- * @param {{showArchived:boolean, selectedPhone:string|null}} view
+ * @param {{type:string, phone?:string, archived?:boolean, pinned?:boolean, names?:Object}} event
+ * @param {{showArchived:boolean, selectedPhone:string|null, search?:string}} view
  * @returns {{contacts:Array, deselect:boolean, refetch:boolean}}
  *   deselect: the open conversation went away, close it
- *   refetch:  the contact entered this view, ask the server to place it
+ *   refetch:  ask the server to recompute membership or ranking in this view
  */
 export function applyContactListEvent(contacts, event, view) {
   const none = { contacts, deselect: false, refetch: false };
-  if (!event || !event.phone) return none;
+  if (!event) return none;
   const { phone, type } = event;
+  if (type === 'group_names') {
+    return {
+      contacts: withGroupNames(contacts, event.names),
+      deselect: false,
+      // A rename may add/remove a result or change its match from message to name.
+      refetch: !!view.search,
+    };
+  }
+  if (!phone) return none;
 
   if (type === 'deleted') {
     return {

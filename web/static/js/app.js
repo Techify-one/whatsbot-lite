@@ -70,6 +70,7 @@ const CORE_ROUTES = {
   '/plugins': 'plugins',
   '/tools': 'tools',
   '/intents': 'intents',
+  '/intents/padrao': 'intents-standard',
   '/arquivos': 'files',
   '/chat': 'chat',
 };
@@ -82,6 +83,7 @@ const CORE_TAB_PATHS = {
   plugins: '/plugins',
   tools: '/tools',
   intents: '/intents',
+  'intents-standard': '/intents/padrao',
   files: '/arquivos',
   chat: '/chat',
 };
@@ -95,6 +97,7 @@ function tabFromPath(pluginScreens) {
   if (path.match(/^\/contacts\/\d+$/)) return 'contacts';
   if (path.match(/^\/executions\/\d+$/)) return 'executions';
   if (path.match(/^\/chat(?:\/|$)/)) return 'chat';
+  if (path.match(/^\/intents\/padrao\/[a-z][a-z0-9_]{0,99}\/edit$/)) return 'intents-standard';
   const screen = (pluginScreens || []).find(s => s.path === path);
   if (screen) return pluginTabId(screen);
   return CORE_ROUTES[path] || 'contacts';
@@ -120,6 +123,23 @@ function contactMessageFromPath() {
   if (contactIdFromPath() == null) return null;
   const v = new URLSearchParams(window.location.search).get('msg');
   return /^\d+$/.test(v || '') ? parseInt(v, 10) : null;
+}
+
+function IntentsStandardPage(props) {
+  const [Page, setPage] = useState(null);
+  const [error, setError] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setError(false);
+    import('./components/intents-standard/Screen.js').then(module => {
+      if (active) setPage(() => module.default);
+    }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [attempt]);
+  return Page ? html`<${Page} ...${props} />` : html`<div class="is-screen" role=${error ? 'alert' : 'status'}>
+    ${error ? html`Não foi possível abrir Intenções. <button type="button" onClick=${() => { if (attempt) location.reload(); else retry(n => n + 1); }}>Tentar de novo</button>` : html`<div class="is-skeleton" aria-label="Carregando intenções"><div><span></span><span></span><span></span></div><div><span></span><span></span><span></span></div></div>`}
+  </div>`;
 }
 
 function MenuItem({ active, href, onClick, icon, children }) {
@@ -188,6 +208,9 @@ function GearMenu({ tab, onTabChange, onHome, pluginScreens, hasPassword, onLogo
           <${MenuItem} active=${tab === 'intents'} href=${CORE_TAB_PATHS.intents} onClick=${() => { onTabChange('intents'); close(); }}
             icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 4 14h7l-1 8 10-13h-7l0-7Z" /></svg>`}
           >Intenções</${MenuItem}>
+          <${MenuItem} active=${tab === 'intents-standard'} href=${CORE_TAB_PATHS['intents-standard']} onClick=${() => { onTabChange('intents-standard'); close(); }}
+            icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9" /></svg>`}
+          >Intenções (novo padrão)</${MenuItem}>
           <${MenuItem} active=${tab === 'chat'} href=${CORE_TAB_PATHS.chat} onClick=${() => { onTabChange('chat'); close(); }}
             icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2zM7 9h10v2H7V9zm6 5H7v-2h6v2zm4-6H7V6h10v2z"/></svg>`}
           >Chat</${MenuItem}>
@@ -365,19 +388,25 @@ function App({ onLogout, hasPassword }) {
       .catch(() => { /* ignore */ });
   }, []);
 
+  const navigationGuard = useRef(null);
+  const registerNavigation = useCallback(guard => {
+    navigationGuard.current = guard;
+    return () => { if (navigationGuard.current === guard) navigationGuard.current = null; };
+  }, []);
   const setTab = useCallback((t) => {
-    setTabState(t);
-    const path = pathForTab(t, pluginScreens);
-    if (window.location.pathname !== path) {
-      // Installed app: replace/jump instead of stacking screens, so ONE back
-      // (system button or the ← arrow) reaches the contact list. It notifies
-      // popstate listeners itself. The web version keeps the plain push below.
-      if (nav.tabNavigate(path)) return;
-      history.pushState(null, '', path);
-      // pushState doesn't fire popstate; notify listeners (e.g. Executions
-      // syncs its detail view with the URL).
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
+    const navigate = () => {
+      setTabState(t);
+      const path = pathForTab(t, pluginScreens);
+      if (window.location.pathname !== path) {
+        // Installed app: replace/jump instead of stacking screens, so ONE back
+        // (system button or the ← arrow) reaches the contact list.
+        if (nav.tabNavigate(path)) return;
+        history.pushState(null, '', path);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+    };
+    if (navigationGuard.current) navigationGuard.current(navigate);
+    else navigate();
   }, [pluginScreens]);
 
   const goHome = useCallback(() => {
@@ -793,6 +822,8 @@ function App({ onLogout, hasPassword }) {
             </div>`
           : tab === 'intents'
             ? html`<div class="page-wrap intents-page-wrap"><${IntentsManager} onBack=${() => setTab('contacts')} /></div>`
+          : tab === 'intents-standard'
+            ? html`<${IntentsStandardPage} registerNavigation=${registerNavigation} onBack=${() => setTab('contacts')} />`
           : tab === 'tools'
             ? html`<div class="page-wrap max-w-5xl mx-auto p-4">
                 <${PageHeader} title="Tools" onBack=${() => setTab('contacts')} />

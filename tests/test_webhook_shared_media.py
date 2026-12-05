@@ -130,8 +130,7 @@ class SharedMediaEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.handler._get_contact.side_effect = get_contact
         self.gowa = MagicMock()
         self.gowa.is_chat_archived.return_value = False
-        self.gowa.get_group_name.return_value = "Synthetic group"
-        self.gowa.can_bot_send_in_group.return_value = True
+        self.gowa.get_group_info.return_value = {"Name": "Synthetic group", "IsAnnounce": False}
         self.ws = SimpleNamespace(broadcast=AsyncMock())
         values = {"auto_reply": False, "message_batch_delay": 0, "group_reply_mode": "never", "intent_classifier": {"enabled": False}}
         settings = SimpleNamespace(data_dir=Path(self.tmp), get=lambda key, default=None: values.get(key, default))

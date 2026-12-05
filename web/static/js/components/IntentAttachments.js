@@ -45,7 +45,7 @@ async function openFile(item) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-export function IntentAttachments({items, onChange, onCite, disabled}) {
+export function IntentAttachments({items, onChange, onCite, disabled, onUploadState}) {
   const list = Array.isArray(items) ? items : [];
   const [uploading, setUploading] = useState(0);
   const [error, setError] = useState('');
@@ -60,26 +60,31 @@ export function IntentAttachments({items, onChange, onCite, disabled}) {
     const room = MAX_ATTACHMENTS - latest.current.length;
     const picked = [...files];
     if (picked.length > room) setError(`Uma intenção pode ter até ${MAX_ATTACHMENTS} arquivos. Os excedentes não foram enviados.`);
-    for (const file of picked.slice(0, Math.max(0, room))) {
-      if (file.size > MAX_ATTACHMENT_BYTES) { setError(`“${file.name}” passa do limite de ${formatBytes(MAX_ATTACHMENT_BYTES)}.`); continue; }
-      if (!file.size) { setError(`“${file.name}” está vazio.`); continue; }
-      setUploading(n => n + 1);
-      try {
-        const form = new FormData();
-        form.append('file', file);
-        const response = await fetch('/api/intents/files', {method: 'POST', headers: authHeaders(), body: form});
-        if (response.status === 401) handleUnauthorized();
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.ok) throw Error(result.error || 'Não foi possível enviar o arquivo.');
-        const current = latest.current;
-        const stored = {...result.data, name: uniqueAttachmentName(result.data.name, current)};
-        latest.current = [...current, stored];
-        onChange(latest.current);
-      } catch (e) {
-        if (mounted.current) setError(e.message);
-      } finally {
-        if (mounted.current) setUploading(n => n - 1);
+    onUploadState?.(true);
+    try {
+      for (const file of picked.slice(0, Math.max(0, room))) {
+        if (file.size > MAX_ATTACHMENT_BYTES) { setError(`“${file.name}” passa do limite de ${formatBytes(MAX_ATTACHMENT_BYTES)}.`); continue; }
+        if (!file.size) { setError(`“${file.name}” está vazio.`); continue; }
+        setUploading(n => n + 1);
+        try {
+          const form = new FormData();
+          form.append('file', file);
+          const response = await fetch('/api/intents/files', {method: 'POST', headers: authHeaders(), body: form});
+          if (response.status === 401) handleUnauthorized();
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.ok) throw Error(result.error || 'Não foi possível enviar o arquivo.');
+          const current = latest.current;
+          const stored = {...result.data, name: uniqueAttachmentName(result.data.name, current)};
+          latest.current = [...current, stored];
+          onChange(latest.current);
+        } catch (e) {
+          if (mounted.current) setError(e.message);
+        } finally {
+          if (mounted.current) setUploading(n => n - 1);
+        }
       }
+    } finally {
+      if (mounted.current) onUploadState?.(false);
     }
   }
   function rename(index, value) {
