@@ -2,6 +2,7 @@ import { h } from 'preact';
 import { useState } from 'preact/hooks';
 import htm from 'htm';
 import { downloadMessageMedia } from '../../services/api.js';
+import { isStorageFullResponse, showStorageFull } from '../../utils/storageFull.js';
 
 const html = htm.bind(h);
 
@@ -48,6 +49,7 @@ export function MediaPlaceholder({ phone, message, readOnly = false }) {
     setError('');
     try {
       const res = await downloadMessageMedia(phone, message.msg_id);
+      if (isStorageFullResponse(res) && showStorageFull()) return;  // o popup explica; sem texto vermelho no balão
       if (!res || !res.ok) setError((res && res.error) || 'Não foi possível baixar agora.');
     } catch {
       setError('Não foi possível baixar agora.');

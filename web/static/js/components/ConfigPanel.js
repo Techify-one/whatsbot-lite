@@ -169,6 +169,11 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
   const [batchDelay, setBatchDelay] = useState(3);
   const [splitMessages, setSplitMessages] = useState(true);
   const [splitDelay, setSplitDelay] = useState(2);
+  const [seqEnabled, setSeqEnabled] = useState(false);
+  const [seqMode, setSeqMode] = useState('fixed');
+  const [seqDelay, setSeqDelay] = useState(2);
+  const [seqMin, setSeqMin] = useState(2);
+  const [seqMax, setSeqMax] = useState(5);
   const [audioTranscriptionMode, setAudioTranscriptionMode] = useState('received');
   const [audioTranscriptionTarget, setAudioTranscriptionTarget] = useState('private');
   const [audioTranscriptionChatPrefix, setAudioTranscriptionChatPrefix] = useState('');
@@ -242,6 +247,11 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
       setBatchDelay(config.message_batch_delay ?? 3);
       setSplitMessages(config.split_messages ?? true);
       setSplitDelay(config.split_message_delay ?? 2);
+      setSeqEnabled(config.ai_sequential_enabled ?? false);
+      setSeqMode(config.ai_sequential_mode ?? 'fixed');
+      setSeqDelay(config.ai_sequential_delay ?? 2);
+      setSeqMin(config.ai_sequential_delay_min ?? 2);
+      setSeqMax(config.ai_sequential_delay_max ?? 5);
       setAudioTranscriptionMode(config.audio_transcription_mode ?? 'received');
       setAudioTranscriptionTarget(config.audio_transcription_target ?? 'private');
       setAudioTranscriptionChatPrefix(config.audio_transcription_chat_prefix ?? '');
@@ -416,6 +426,11 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
       message_batch_delay: isNaN(parseFloat(batchDelay)) ? 0 : parseFloat(batchDelay),
       split_messages: splitMessages,
       split_message_delay: isNaN(parseFloat(splitDelay)) ? 0 : parseFloat(splitDelay),
+      ai_sequential_enabled: seqEnabled,
+      ai_sequential_mode: seqMode,
+      ai_sequential_delay: isNaN(parseFloat(seqDelay)) ? 2 : parseFloat(seqDelay),
+      ai_sequential_delay_min: isNaN(parseFloat(seqMin)) ? 2 : parseFloat(seqMin),
+      ai_sequential_delay_max: isNaN(parseFloat(seqMax)) ? 5 : parseFloat(seqMax),
       audio_transcription_mode: audioTranscriptionMode,
       audio_transcription_target: audioTranscriptionTarget,
       audio_transcription_chat_prefix: audioTranscriptionChatPrefix,
@@ -798,6 +813,8 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
           aparece na conversa como “não baixado”, com um botão para tentar baixar depois, e a IA
           ainda descreve ou transcreve o conteúdo antes de o arquivo ser descartado.
           Desligar economiza espaço, principalmente em grupos movimentados.
+          Se você definir um limite de espaço em Arquivos, quando ele for atingido nenhum
+          arquivo novo é guardado, mesmo os marcados aqui.
         </p>
         <div class="overflow-x-auto rounded-lg border border-wa-border">
           <table class="w-full text-sm">
@@ -914,6 +931,65 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
             />
             <span class="text-xs text-wa-secondary">Espera antes de responder</span>
           </div>
+        </div>
+
+        <!-- Resposta sequencial (anti-bloqueio) -->
+        <div id="sequential-reply" class="flex flex-col gap-2 p-3 bg-wa-panel rounded-lg border border-wa-border scroll-mt-4">
+          <label class="flex items-center gap-2 text-sm font-semibold text-wa-text cursor-pointer">
+            <input
+              type="checkbox"
+              checked=${seqEnabled}
+              onChange=${(e) => setSeqEnabled(e.target.checked)}
+              class="w-4 h-4 rounded border-wa-border accent-wa-teal"
+            />
+            Resposta sequencial (anti-bloqueio)
+          </label>
+          <span class="text-xs text-wa-secondary">A IA nunca responde dois contatos ao mesmo tempo — reduz o risco de bloqueio do WhatsApp por envios em paralelo.</span>
+          ${seqEnabled ? html`
+            <div class="mt-1">
+              <label class="block text-xs font-medium text-wa-text mb-1">Tempo entre respostas</label>
+              <select
+                value=${seqMode}
+                onChange=${(e) => setSeqMode(e.target.value)}
+                class="w-full bg-wa-bg text-wa-text px-3 py-1.5 rounded-lg text-sm border border-wa-border focus:border-wa-teal focus:outline-none"
+              >
+                <option value="fixed">Esperar um tempo fixo</option>
+                <option value="random">Tempo aleatório (de X até Y segundos)</option>
+                <option value="parallel">Enviar ao mesmo tempo (sem fila)</option>
+              </select>
+            </div>
+            ${seqMode === 'fixed' ? html`
+              <div>
+                <label class="block text-xs font-medium text-wa-text mb-1">Intervalo entre respostas (s)</label>
+                <input type="number" min="0" step="1" value=${seqDelay}
+                  onInput=${(e) => setSeqDelay(e.target.value)}
+                  class="w-32 bg-wa-bg text-wa-text px-3 py-1.5 rounded-lg text-sm border border-wa-border focus:border-wa-teal focus:outline-none" />
+                <span class="block text-xs text-wa-secondary mt-1">Espera aplicada antes de cada resposta (0 = sem espera).</span>
+              </div>
+            ` : null}
+            ${seqMode === 'random' ? html`
+              <div>
+                <div class="flex items-end gap-2">
+                  <div>
+                    <label class="block text-xs font-medium text-wa-text mb-1">De (s)</label>
+                    <input type="number" min="0" step="0.5" value=${seqMin}
+                      onInput=${(e) => setSeqMin(e.target.value)}
+                      class="w-24 bg-wa-bg text-wa-text px-3 py-1.5 rounded-lg text-sm border border-wa-border focus:border-wa-teal focus:outline-none" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-wa-text mb-1">Até (s)</label>
+                    <input type="number" min="0" step="0.5" value=${seqMax}
+                      onInput=${(e) => setSeqMax(e.target.value)}
+                      class="w-24 bg-wa-bg text-wa-text px-3 py-1.5 rounded-lg text-sm border border-wa-border focus:border-wa-teal focus:outline-none" />
+                  </div>
+                </div>
+                <span class="block text-xs text-wa-secondary mt-1">A cada resposta, sorteia uma espera entre os dois valores.</span>
+              </div>
+            ` : null}
+            ${seqMode === 'parallel' ? html`
+              <span class="text-xs text-wa-secondary">Respostas a contatos diferentes saem ao mesmo tempo, sem fila. Maior risco de bloqueio.</span>
+            ` : null}
+          ` : null}
         </div>
 
         <!-- Split Messages -->

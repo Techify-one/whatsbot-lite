@@ -7,6 +7,8 @@
  * (e.g. the tab-title badge in app.js) can re-apply immediately.
  */
 
+import { playOncePerBrowser } from './soundDedupe.js';
+
 const KEYS = {
   tab: 'whatsbot_notif_tab',         // browser-tab unread badge "(N) Whatsbot-lite"
   browser: 'whatsbot_notif_browser', // desktop/browser notifications
@@ -129,6 +131,11 @@ function _playDefaultDing() {
 }
 
 export function playNotificationSound() {
+  // Várias abas recebem a mesma mensagem: só uma toca o som.
+  playOncePerBrowser('new_message', _playNotificationSound);
+}
+
+function _playNotificationSound() {
   let custom = '';
   try { custom = localStorage.getItem(CUSTOM_SOUND_KEY) || ''; } catch (_) { /* ignore */ }
   if (custom) {

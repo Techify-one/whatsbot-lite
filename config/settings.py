@@ -109,6 +109,13 @@ DEFAULT_CONFIG = {
     "usd_brl_rate": 5.50,
     "split_messages": True,
     "split_message_delay": 2.0,
+    # Resposta sequencial (anti-bloqueio) — ver server/sequential.py. Desligada por
+    # padrão no lite para não mudar o comportamento de quem já usa.
+    "ai_sequential_enabled": False,
+    "ai_sequential_mode": "fixed",
+    "ai_sequential_delay": 2.0,
+    "ai_sequential_delay_min": 2.0,
+    "ai_sequential_delay_max": 5.0,
     "audio_transcription_mode": "received",
     "audio_transcription_target": "private",
     "audio_transcription_chat_prefix": "",

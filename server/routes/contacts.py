@@ -600,6 +600,22 @@ def register_routes(app, deps):
             if existing is not None:
                 return _ok({"media_path": target["media_path"], "already": True})
 
+        # Space limit chosen in "Arquivos": a full disk blocks the download the
+        # same way the settings matrix does for new messages. Measured on the
+        # disk right now (no cache): the person may have just freed space and
+        # must not be told "full" because of a stale number.
+        limit = media_policy.disk_limit_bytes(settings)
+        if limit:
+            try:
+                used = await asyncio.to_thread(deps.file_manager.used_bytes, 0)
+            except Exception as e:  # a failed measurement must not block the download
+                logger.warning("[DownloadMedia] could not measure the space used: %s", e)
+                used = 0
+            if media_policy.storage_full(used, limit):
+                logger.info("[DownloadMedia] blocked: space limit reached")
+                return _err(media_policy.STORAGE_FULL_MESSAGE, status=409,
+                            error_code=media_policy.STORAGE_FULL_CODE)
+
         # One at a time: GOWA creates <phone>/<date>/ before it downloads and
         # writes the file seconds later, and settle_download prunes empty
         # folders. Overlapping clicks could otherwise remove a folder that a

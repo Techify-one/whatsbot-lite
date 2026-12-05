@@ -80,7 +80,8 @@ EXPORTABLE_CONFIG = frozenset({
     "system_prompt", "model", "improvement_model", "audio_model", "image_model", "document_model",
     # comportamento da IA
     "auto_reply", "max_context_messages", "inactivity_timeout_min", "message_batch_delay",
-    "response_delay_min", "response_delay_max", "split_messages", "split_message_delay",
+    "response_delay_min", "response_delay_max", "split_messages", "split_message_delay", "ai_sequential_enabled", "ai_sequential_mode",
+    "ai_sequential_delay", "ai_sequential_delay_min", "ai_sequential_delay_max",
     "group_reply_mode", "default_ai_enabled", "transfer_alert_enabled", "transfer_alert_duration",
     # transcrição
     "audio_transcription_mode", "audio_transcription_target", "audio_transcription_chat_prefix",

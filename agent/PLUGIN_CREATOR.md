@@ -285,6 +285,34 @@ WebSocket. Para atualização ao vivo, abra `/ws?token=<token>`, trate mensagens
 O nome do grupo não é `ctx.contact.info.name`: é `ctx.contact.group_name` e sua gravação pertence à
 sincronização do core, não ao plugin.
 
+### Ação em lote: confirmação acima de 50 conversas
+
+Toda operação do plugin que possa atingir **mais de 50 conversas de uma vez** (arquivar, etiquetar,
+atribuir, ligar/desligar a IA, apagar, aplicar a “todas do filtro”, importar) **pede confirmação num popup**
+que informa **qual ação será feita e em quantas conversas**. Com 50 ou menos, o popup **não aparece** e a
+ação roda direto. Não escreva `confirm()` nativo nem um modal próprio: o WhatsBot-Lite entrega o popup pronto.
+
+A tela do plugin recebe a função como prop `confirmBulk`; um módulo de `frontend_extends` a recebe no objeto
+de registro (`register({ pluginId, apiBase, addSlot, confirmBulk })`):
+
+```js
+// props da tela: { apiBase, screen, confirmBulk }
+async function arquivar(phones) {
+  // count = conversas realmente atingidas; action = verbo no infinitivo, específico ao plugin.
+  if (!(await confirmBulk(phones.length, { action: 'Arquivar conversas' }))) return;
+  await fetch(`${apiBase}/arquivar`, { method: 'POST', headers, body: JSON.stringify({ phones }) });
+}
+```
+
+- Passe o **alcance real** (total da seleção ou o total informado pelo servidor), não só as linhas visíveis.
+- Pergunte **antes** de qualquer requisição de escrita e antes de marcar a tela como ocupada: cancelar não pode
+  ter efeito parcial.
+- O limiar de 50 é do WhatsBot-Lite: `confirmBulk` já responde `true` direto até 50. Não replique a regra.
+- Se a ação roda no servidor a partir de um filtro, consulte o total numa rota de prévia e confirme com ele.
+- Em versão antiga do WhatsBot-Lite sem `confirmBulk`, **não omita o aviso**: use
+  `props.confirmBulk || (async (n, o) => n <= 50 || window.confirm(`${o.action}: aplicar a ${n} conversas?`))`.
+- Teste 50 (sem popup), 51 (com popup mostrando ação e contagem) e o cancelamento (nenhuma escrita).
+
 ### Contrato de qualidade visual
 
 Este contrato vale para qualquer plugin com tela. Ele descreve a qualidade, não um desenho fixo. Não copie
@@ -437,6 +465,8 @@ gatilho é objetivo e independe da IA.
 
 **Mídia recebida pode não ter arquivo.** Por padrão o WhatsBot guarda só áudios; foto, figurinha, vídeo e
 documento são descartados depois que a IA os processou (o usuário muda isso em Painel → Modelos e mídia).
+Quando o limite de espaço definido na tela Arquivos é atingido, o descarte vale para **todo** tipo de mídia,
+inclusive áudio e o que o usuário marcou para guardar.
 Em `message.saved`, `media_type` continua preenchido, mas o arquivo em `media_path` pode ser apagado logo
 em seguida: o payload traz `media_will_discard: true` quando isso vai acontecer. Nunca assuma que
 `media_path` existe no disco depois do handler; copie o arquivo na hora se precisar dele, e trate

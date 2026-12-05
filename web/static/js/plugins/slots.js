@@ -1,7 +1,7 @@
 // Minimal extension-slot registry for plugins (plugin API 1.3).
 //
 // A plugin that declares `frontend_extends` in its manifest ships an ES module
-// whose default export is called ONCE at boot with `{ pluginId, apiBase, addSlot }`.
+// whose default export is called ONCE at boot with `{ pluginId, apiBase, addSlot, confirmBulk }`.
 // It can then fill a named UI slot; the core renders the slot with <Slot name=...>.
 //
 // Slots today:
@@ -15,6 +15,7 @@
 import { h } from 'preact';
 import { useEffect, useState, useErrorBoundary } from 'preact/hooks';
 import htm from 'htm';
+import { confirmBulk } from '../utils/bulkConfirm.js';
 
 const html = htm.bind(h);
 
@@ -79,6 +80,8 @@ export function loadPluginExtensions(plugins) {
           pluginId: p.id,
           apiBase: `/api/plugins/${p.id}`,
           addSlot: (name, component) => addSlot(name, component, p.id),
+          // Popup obrigatório quando a ação do plugin atinge MAIS de 50 conversas de uma vez.
+          confirmBulk,
         });
       })
       .catch((e) => console.warn(`[plugins] frontend_extends of "${p.id}" failed:`, e));

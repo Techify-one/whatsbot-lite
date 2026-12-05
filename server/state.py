@@ -92,6 +92,9 @@ class AppState:
         self.typing_state: dict[str, dict] = {}
         # Active orchestrator task per contact (replaces batch_tasks for typing-aware flow)
         self.processing_tasks: dict[str, asyncio.Task] = {}
+        # Trava global da resposta sequencial (server/sequential.py): só um contato
+        # roda o ciclo da IA por vez. Criada sob demanda dentro do loop async.
+        self.ai_sequential_lock: asyncio.Lock | None = None
         # True while a reply is mid-flight to WhatsApp — webhook must NOT cancel during this phase
         self.sending: dict[str, bool] = {}
         # Track recently sent replies to filter GOWA webhook echo-backs

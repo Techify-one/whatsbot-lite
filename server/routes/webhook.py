@@ -16,7 +16,7 @@ from db.repositories import contact_repo, message_repo
 from agent import group_mentions
 from agent.intent_config import detection_enabled
 from agent.memory import ContactMemory
-from server import file_manager, group_names, media_policy
+from server import file_manager, group_names, media_policy, sequential
 from server.execution import astart_execution, aend_execution, atrack_step, prune_executions
 from server.helpers import _ok, parse_split_reply
 from plugins.events import emit as emit_event, apply_filter, emit_with_filter
@@ -503,18 +503,39 @@ def register_routes(app, deps):
     # it and transcription/description can read it) and dropped at the end of
     # the cycle by ``_finalize_discards``.
 
-    def _should_discard(media_type: str | None, media_path: str | None,
-                        is_group: bool) -> bool:
+    # A message's file is also dropped when the space limit chosen in "Arquivos"
+    # is reached, whatever the matrix says. Reading the disk usage can walk the
+    # media folders, so it is done off the event loop, reuses the Files screen's
+    # short-lived cache, and is skipped entirely when no limit is set.
+    _FULL_CHECK_MAX_AGE = 5.0
+
+    def _storage_full_now() -> bool:
+        limit = media_policy.disk_limit_bytes(settings)
+        if not limit:
+            return False
+        try:
+            used = deps.file_manager.used_bytes(max_age=_FULL_CHECK_MAX_AGE)
+        except Exception as e:  # a failed measurement must never drop media
+            logger.warning("[Media] could not measure the space used: %s", e)
+            return False
+        return media_policy.storage_full(used, limit)
+
+    async def _should_discard(media_type: str | None, media_path: str | None,
+                              is_group: bool) -> bool:
         if not media_path or statics_media_dir is None:
             return False
         if media_policy.policy_kind(media_type) is None:
             return False
-        if media_policy.should_keep(settings.get("media_autodownload"), media_type, is_group):
-            return False
         # Only ever discard a real file inside statics/media; anything else
         # (odd path from a plugin filter, file already gone) is simply kept.
-        return media_policy.is_discardable_path(
-            media_path, statics_media_dir, data_dir) is not None
+        if media_policy.is_discardable_path(media_path, statics_media_dir, data_dir) is None:
+            return False
+        if not media_policy.should_keep(settings.get("media_autodownload"), media_type, is_group):
+            return True
+        if await asyncio.to_thread(_storage_full_now):
+            logger.info("[Media] space limit reached: a %s was not kept", media_type)
+            return True
+        return False
 
     async def _finalize_discards(phone: str, jobs: list[tuple[str | None, str]]) -> None:
         """Delete the files of messages the policy did not keep and flag them."""
@@ -1393,7 +1414,18 @@ def register_routes(app, deps):
             # Consume now: a NEW message arriving during _run_one_cycle goes into a fresh batch
             state.pending_messages.pop(phone, None)
 
-            await _run_one_cycle(phone, items)
+            # Resposta sequencial (anti-bloqueio): ver server/sequential.py.
+            seq_on, seq_mode = sequential.plan(settings)
+            if seq_on:
+                if state.ai_sequential_lock is None:
+                    state.ai_sequential_lock = asyncio.Lock()
+                async with state.ai_sequential_lock:
+                    wait = sequential.delay(settings, seq_mode)
+                    if wait > 0:
+                        await asyncio.sleep(wait)
+                    await _run_one_cycle(phone, items)
+            else:
+                await _run_one_cycle(phone, items)
 
             # If new messages arrived during the SEND phase (when cancellation is blocked),
             # spawn another orchestrator so they get processed.
@@ -2127,7 +2159,7 @@ def register_routes(app, deps):
         media_extras = parsed_msg.get("media_extras", media_extras)
 
         # Auto-download policy: should the file survive this message?
-        discard_media = _should_discard(media_type, media_path, is_group)
+        discard_media = await _should_discard(media_type, media_path, is_group)
 
         # Broadcast incoming message to frontend in real-time
         broadcast_msg: dict = {"role": "user", "content": display_text, "ts": time.time(), "msg_id": msg_id}

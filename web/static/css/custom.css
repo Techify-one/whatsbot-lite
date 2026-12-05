@@ -1121,6 +1121,10 @@ html body.h-dvh, html .h-dvh.app-safe-area { height: var(--app-h, 100dvh); }
 .plug-search-input { flex: 1 1 18rem; min-width: 0; width: 100%; min-height: 2.5rem; padding: 0.5rem 0.75rem; border: 1px solid rgb(var(--wa-border)); border-radius: 0.65rem; font-size: 0.875rem; }
 .plug-search-input:focus-visible { outline: 2px solid rgb(var(--wa-teal)); outline-offset: 2px; }
 .plug-search-count { font-size: 0.8125rem; color: rgb(var(--wa-secondary)); }
+.plug-search-switch { margin-right: 0; }
+/* Trecho encontrado (estilo Ctrl+F): fundo amarelo com texto escuro nos dois temas. */
+.plug-hit { background: #ffd54a; color: #1b1b1b; border-radius: 0.2rem; padding: 0 0.1rem; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
+html.dark .plug-hit { background: #f2b705; color: #111; }
 
 .plug-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-height: 2.5rem; padding: 0 1rem; border-radius: 0.65rem; font-size: 0.875rem; font-weight: 600; text-decoration: none; border: 1px solid transparent; transition: background-color .15s, border-color .15s, color .15s; cursor: pointer; }
 .plug-btn:disabled { opacity: 0.5; cursor: default; }

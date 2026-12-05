@@ -13,18 +13,11 @@ from fastapi.responses import FileResponse
 from db.repositories import contact_repo, message_repo
 from db.textmatch import fold, match_snippet
 from server import file_manager as fm
+from server import media_policy
 from server.avatars import avatar_version
 from server.helpers import _err, _ok
 
 logger = logging.getLogger(__name__)
-
-
-def _limit_bytes(settings) -> int:
-    try:
-        gb = float(settings.get("disk_limit_gb", 0.0) or 0.0)
-    except (TypeError, ValueError):
-        gb = 0.0
-    return int(gb * 1024 ** 3) if gb > 0 else 0
 
 
 def _sender_name(media_name, media_type, content: str) -> str:
@@ -164,7 +157,7 @@ def register_routes(app, deps):
         if refresh:
             await asyncio.to_thread(manager.invalidate)
         usage = await asyncio.to_thread(manager.usage)
-        limit = _limit_bytes(settings)
+        limit = media_policy.disk_limit_bytes(settings)
         usage["limit_bytes"] = limit
         usage["limit_locked"] = bool(os.environ.get("WHATSBOT_DISK_LIMIT_GB", "").strip())
         usage["percent"] = round(usage["total_bytes"] * 100 / limit, 1) if limit else None
