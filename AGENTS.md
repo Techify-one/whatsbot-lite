@@ -553,8 +553,9 @@ O mesmo erro sai quando o GOWA novo **sobe e morre** por instrução ilegal (rol
   O compat compilado, a pasta `/srv/gowa-compat`, `WHATSBOT_GOWA_COMPAT_URL` e o `compat_pending` saíram.
 - **Risco conhecido:** é um efeito de como o autor monta a imagem, não uma garantia. Se um dia ele deixar o
   Alpine ou passar a exigir AVX2 lá também, o teste recusa e aparece o aviso; nada quebra.
-- **`GOWA_VERSION` ≥ 9.8** só depois desta release estar nos clientes da hospedagem e testada com WhatsApp
-  real numa CPU sem AVX2: a correção no boot é o que faz a imagem Docker e o `linux_start.sh` funcionarem lá.
+- **`GOWA_VERSION` ≥ 9.8** depende da recuperação no boot, distribuída desde a v0.2.22. Antes de recomendar
+  uma nova versão, valide o boot limpo e uma sessão real numa CPU sem AVX2. O GOWA 9.12.0 passou pelos dois
+  testes via GHCR; o instalador no painel continua disponível para quem tem um binário anterior.
 - `manager.stop()` espera `GOWA_STOP_TIMEOUT_SEC` (10 s) após o SIGTERM, porque com sessão ativa o GOWA
   leva ~6,5 s para sair. Um `TimeoutExpired` depois do SIGKILL é só registrado: antes ele vazava e
   derrubava a atualização com "Erro inesperado".
