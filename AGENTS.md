@@ -833,9 +833,17 @@ plugins ficam fora da v1 (entram só no total como "Sistema e dados do app"). Re
   `tests/test_file_manager.py` (período, selector, `searchable_text`) e `tests/test_endpoints.py` ("File manager (filters)");
 - log só com contagens e bytes, nunca nomes de arquivo.
 
-`WHATSBOT_DISK_LIMIT_GB` (env, vazia = sem limite) alimenta a barra de uso e trava o campo na tela; sem a env, o
+`WHATSBOT_FILES_LIMIT_GB` (env, vazia = sem limite) alimenta a barra de uso e trava o campo na tela; sem a env, o
 usuário define o limite em `disk_limit_gb` pela própria tela. Além de alimentar a barra de uso, ele **bloqueia
 mídia nova quando é atingido** (ver abaixo).
+
+- **Nome da env**: é o limite de **ARQUIVOS** (o campo "Limite de Arquivos" do plano), por isso `..._FILES_...`. Até a v0.3.4 chamava-se
+  `WHATSBOT_DISK_LIMIT_GB`, nome que parecia limite de DISCO (o outro limite, que pausa a instância e só existe na infra). **O nome antigo
+  NÃO é mais lido**: uma hospedagem que só defina `WHATSBOT_DISK_LIMIT_GB` fica SEM limite e com o campo livre na tela (sem erro nem aviso).
+  Por isso a hospedagem precisa ter `WHATSBOT_FILES_LIMIT_GB` no compose ANTES de rodar uma imagem com esta mudança. No WhatsBot Cloud o
+  whatsbot-infra grava as DUAS linhas (a antiga só serve a imagens <= v0.3.4, que não leem a nova). "A hospedagem trava o limite?" tem UMA resposta,
+  `config.settings.files_limit_env_locked()` (usada por `GET /api/config`, `GET /api/files/usage` e pelo `PUT /api/config`): não releia a env à mão.
+  A chave de config `disk_limit_gb` NÃO mudou de nome (está salva em todo banco e no pacote de Importar/Exportar).
 
 **Limite de espaço bloqueia o download.** "Atingido" = `used >= limit` (`media_policy.storage_full`), a MESMA regra que
 deixa a barra vermelha, e `used` é o "Espaço usado" da tela (`FileManager.used_bytes` = arquivos recebidos + enviados
@@ -859,9 +867,29 @@ bloqueia). Sem limite nada disso roda: nenhuma varredura extra.
 - Testes: "Media blocked by the space limit" em `tests/test_endpoints.py`, "Space limit" em `tests/test_file_manager.py` e
   `node --test tests/storage-full.test.cjs`.
 
+**Aviso de espaço quase no limite (90%).** O MESMO limite (`disk_limit_gb`) tem um aviso ANTES de bloquear: de **90% do limite até
+ele ser atingido** o app abre um popup em qualquer tela. É só aviso (nada é bloqueado ou apagado); no limite quem age é o bloqueio acima.
+
+- **Regra** (`media_policy.limit_warning`, só inteiros): `True` quando `used*100 >= limit*90` **e** `used < limit`; sem limite, lixo/negativo ou
+  `used >= limit` = `False`. Aviso e `storage_full` **nunca coincidem** (em `used == limit` já é o bloqueio, a barra vermelha). `used` é o
+  mesmo "Espaço usado" da tela (`total_bytes`); nada extra é medido.
+- **API**: `GET /api/files/usage` devolve `limit_warning` (bool) pronto; o frontend não recalcula a regra.
+- **Frontend**: lógica pura em [storageWarn.js](web/static/js/utils/storageWarn.js) (textos, "Agora não" 12 h em `localStorage`
+  `whatsbot_storage_warn_snoozed_until`) e popup global [StorageWarnModal.js](web/static/js/components/StorageWarnModal.js)
+  (`StorageWarnHost`, montado UMA vez no `app.js`, ao lado do `StorageFullHost`). **Sem limite (`config.disk_limit_gb` = 0) o host não faz
+  request nem agenda timer.** Com limite consulta `/api/files/usage` ao abrir, a cada 30 min e no WS `storage_changed` (o `useWebSocket` o
+  repassa como o evento `whatsbot:storage-changed`). Quem define o limite pela própria tela Arquivos dispara `whatsbot:storage-limit-saved`
+  (`LimitEditor`), para o aviso valer na hora sem recarregar a página (a config do `app.js` só carrega uma vez). Na rota `/arquivos` o popup
+  não abre: a barra de uso já mostra o quanto falta.
+- **O limite de disco do plano (pausa da instância) NÃO existe no Lite.** O WhatsBot Cloud tem um segundo limite, de DISCO, que a infra
+  (whatsbot-infra) confere uma vez por dia e que **pausa a instância**; ele vive só na infra e o app não o lê, não o mostra e não o avisa.
+  Não crie env, config ou tela para ele aqui.
+- Testes: "Space limit warning" em `tests/test_file_manager.py`, "File manager (API)" em `tests/test_endpoints.py` e
+  `node --test tests/storage-warn.test.cjs`.
+
 | Método | Endpoint | Descrição |
 |--------|----------|-----------|
-| GET | `/api/files/usage` | Totais (recebidos, enviados, "sistema") + limite/percentual; `?refresh=true` ignora o cache de 30 s |
+| GET | `/api/files/usage` | Totais (recebidos, enviados, "sistema") + limite/percentual + `limit_warning` (bool: de 90% do limite até ele ser atingido); `?refresh=true` ignora o cache de 30 s |
 | GET | `/api/files/conversations?q=&limit=` | Sugestões do campo **Conversa**: contatos/grupos que `q` nomeia (mesma regra de `contact_repo.search_ids`), cada um com `id`, `phone`, `name`, `is_group` e `avatar_v`. Só leitura; máx. 20 |
 | GET | `/api/files?root=&path=&flat=&sort=&order=&kind=&orphans=&q=&conversation=&contact_id=&chat_type=&date_from=&date_to=&offset=&limit=` | Lista paginada; `root` ∈ `received`/`sent`; `orphans=true` = sem mensagem; `q` busca no nome mostrado e no texto da mensagem (legenda, transcrição, descrição); `conversation` = nome/número/grupo (texto livre: pega todo contato que combina); `contact_id` = `contacts.id` exato escolhido nas sugestões e **vence** `conversation`; `chat_type` ∈ `individual`/`group`; `date_from`/`date_to` em segundos epoch (`date_to` exclusivo) sobre o mesmo `mtime` mostrado |
 | GET | `/api/files/{id}/preview` | Serve o arquivo (`?download=true` força download) |

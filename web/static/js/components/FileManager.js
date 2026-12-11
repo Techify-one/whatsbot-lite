@@ -199,7 +199,13 @@ function LimitEditor({ usage, onSaved }) {
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ disk_limit_gb: Number.isFinite(gb) && gb > 0 ? gb : 0 }),
       });
-      if (res.ok) { setOpen(false); onSaved && onSaved(); }
+      if (res.ok) {
+        setOpen(false);
+        onSaved && onSaved();
+        // The "almost full" warning (StorageWarnModal) lives at the app root and only knows the config
+        // loaded at startup: tell it the limit changed so it rechecks without a page reload.
+        window.dispatchEvent(new CustomEvent('whatsbot:storage-limit-saved', { detail: { gb } }));
+      }
     } finally {
       setSaving(false);
     }

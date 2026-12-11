@@ -20,6 +20,7 @@ import { SetupWizard } from './components/SetupWizard.js';
 import { LowBalanceModal } from './components/LowBalanceModal.js';
 import { BulkConfirmHost } from './components/BulkConfirmModal.js';
 import { StorageFullHost } from './components/StorageFullModal.js';
+import { StorageWarnHost } from './components/StorageWarnModal.js';
 import { GowaUpdateModal } from './components/GowaUpdateModal.js';
 import { WhatsNewModal } from './components/WhatsNewModal.js';
 import { useWebSocket } from './hooks/useWebSocket.js';
@@ -893,6 +894,7 @@ function App({ onLogout, hasPassword }) {
 
       <${BulkConfirmHost} />
       <${StorageFullHost} />
+      <${StorageWarnHost} enabled=${!!config && Number(config.disk_limit_gb) > 0} />
 
       ${lowBalance ? html`<${LowBalanceModal}
         balance=${lowBalance.remaining}

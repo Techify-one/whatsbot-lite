@@ -2,13 +2,12 @@
 
 import asyncio
 import logging
-import os
 import time
 from typing import Any
 
 import httpx
 
-from config.settings import LLM_API_BASE_URL
+from config.settings import LLM_API_BASE_URL, files_limit_env_locked
 from server.auth import generate_salt, hash_password
 from server.helpers import _ok, _err, _mask_key
 from server import ai_reactivation, balance_monitor, media_policy, sequential
@@ -71,7 +70,7 @@ def register_routes(app, deps):
             **{f"ai_reactivation_{k}": v for k, v in ai_reactivation.read_config(settings).items()},
             "media_autodownload": media_policy.normalize(settings.get("media_autodownload")),
             "disk_limit_gb": _disk_limit_gb(),
-            "disk_limit_locked": bool(os.environ.get("WHATSBOT_DISK_LIMIT_GB", "").strip()),
+            "disk_limit_locked": files_limit_env_locked(),
             "privacy_name_display": _privacy_value(
                 "privacy_name_display", settings.get("privacy_name_display", "full"),
             ) or "full",
@@ -177,7 +176,7 @@ def register_routes(app, deps):
                 if value is None:
                     continue
             elif key == "disk_limit_gb":
-                if os.environ.get("WHATSBOT_DISK_LIMIT_GB", "").strip():
+                if files_limit_env_locked():
                     continue  # hosting owns the limit; the panel cannot override it
                 try:
                     value = max(0.0, float(value or 0))

@@ -1761,6 +1761,78 @@ client.put("/api/config", json={"disk_limit_gb": 1})
 _u = client.get("/api/files/usage?refresh=true").json()["data"]
 check("usage with a limit reports percent", _u["limit_bytes"] == 1024 ** 3 and _u["percent"] is not None)
 client.put("/api/config", json={"disk_limit_gb": 0})
+check("no limit: no warning", client.get("/api/files/usage?refresh=true").json()["data"]["limit_warning"] is False)
+
+# Hosting sets the files limit by env: WHATSBOT_FILES_LIMIT_GB. The former name (WHATSBOT_DISK_LIMIT_GB, which read as a
+# DISK limit) is NOT read anymore: a host that still sets only it leaves the field free (no limit), never a wrong limit.
+def _usage_cfg():
+    return (client.get("/api/files/usage?refresh=true").json()["data"], client.get("/api/config").json()["data"])
+
+for _name in ("WHATSBOT_FILES_LIMIT_GB", "WHATSBOT_DISK_LIMIT_GB"):
+    os.environ.pop(_name, None)
+_u, _c = _usage_cfg()
+check("no env: the files limit is free to edit", _u["limit_locked"] is False and _c["disk_limit_locked"] is False)
+try:
+    os.environ["WHATSBOT_FILES_LIMIT_GB"] = "7"
+    _u, _c = _usage_cfg()
+    check("WHATSBOT_FILES_LIMIT_GB sets the limit and locks the field",
+          _u["limit_bytes"] == 7 * 1024 ** 3 and _u["limit_locked"] is True
+          and _c["disk_limit_gb"] == 7 and _c["disk_limit_locked"] is True)
+    client.put("/api/config", json={"disk_limit_gb": 99})
+    check("the panel cannot override the hosting limit", _usage_cfg()[1]["disk_limit_gb"] == 7)
+
+    os.environ["WHATSBOT_FILES_LIMIT_GB"] = ""
+    _u, _c = _usage_cfg()
+    check("empty means no env: the field is free again", _u["limit_locked"] is False and _c["disk_limit_locked"] is False)
+    os.environ["WHATSBOT_FILES_LIMIT_GB"] = "lixo"
+    _u, _c = _usage_cfg()
+    check("junk in the env means no limit, never a false alarm", _u["limit_bytes"] == 0 and _u["limit_warning"] is False)
+    del os.environ["WHATSBOT_FILES_LIMIT_GB"]
+
+    os.environ["WHATSBOT_DISK_LIMIT_GB"] = "3"        # the former name: composes written before the rename
+    _u, _c = _usage_cfg()
+    check("the former WHATSBOT_DISK_LIMIT_GB is NOT read: no limit, field still free",
+          _u["limit_bytes"] == 0 and _u["limit_locked"] is False and _u["limit_warning"] is False
+          and _c["disk_limit_gb"] == 0 and _c["disk_limit_locked"] is False)
+    client.put("/api/config", json={"disk_limit_gb": 4})
+    check("with only the former name set, the panel can still define the limit", _usage_cfg()[1]["disk_limit_gb"] == 4)
+    client.put("/api/config", json={"disk_limit_gb": 0})
+
+    os.environ["WHATSBOT_FILES_LIMIT_GB"] = "7"
+    _u, _c = _usage_cfg()
+    check("both set: only the new name counts", _u["limit_bytes"] == 7 * 1024 ** 3 and _c["disk_limit_gb"] == 7)
+finally:
+    for _name in ("WHATSBOT_FILES_LIMIT_GB", "WHATSBOT_DISK_LIMIT_GB"):
+        os.environ.pop(_name, None)
+client.put("/api/config", json={"disk_limit_gb": 0})
+_u, _c = _usage_cfg()
+check("env removed: back to free and unlimited",
+      _u["limit_bytes"] == 0 and _u["limit_locked"] is False and _c["disk_limit_gb"] == 0 and _c["disk_limit_locked"] is False)
+
+# "Almost full" warning: the same limit that blocks downloads, from 90% of it (the popup keys on limit_warning).
+# Limits are derived from the measured use, so the result never depends on how much data the machine has.
+_total = client.get("/api/files/usage?refresh=true").json()["data"]["total_bytes"]
+client.put("/api/config", json={"disk_limit_gb": _total * 10 / 1024 ** 3})      # ~10% used
+check("far from the limit there is no warning",
+      client.get("/api/files/usage").json()["data"]["limit_warning"] is False)
+client.put("/api/config", json={"disk_limit_gb": _total / 0.5 / 1024 ** 3})     # 50% used
+_u = client.get("/api/files/usage").json()["data"]
+check("50% of the limit: no warning", _u["limit_warning"] is False and 49 <= _u["percent"] <= 51)
+client.put("/api/config", json={"disk_limit_gb": _total / 0.95 / 1024 ** 3})    # ~95% used
+_u = client.get("/api/files/usage").json()["data"]
+check("~95% of the limit: warning on, nothing blocked yet",
+      _u["limit_warning"] is True and 94 <= _u["percent"] <= 96 and _u["total_bytes"] < _u["limit_bytes"])
+client.put("/api/config", json={"disk_limit_gb": _total / 1024 ** 3})            # exactly at the limit
+_u = client.get("/api/files/usage").json()["data"]
+check("AT the limit the warning gives way to the real block (bar red, downloads blocked)",
+      _u["limit_warning"] is False and _u["total_bytes"] >= _u["limit_bytes"])
+client.put("/api/config", json={"disk_limit_gb": _total / 1.2 / 1024 ** 3})      # 120% used
+check("above the limit: no warning",
+      client.get("/api/files/usage").json()["data"]["limit_warning"] is False)
+check("the app has no separate hosting/plan disk limit (that one lives only in the infrastructure)",
+      "pause_limit_bytes" not in _u and "pause_level" not in _u
+      and "disk_pause_limit_gb" not in client.get("/api/config").json()["data"])
+client.put("/api/config", json={"disk_limit_gb": 0})
 
 r = client.get("/api/files?root=received&flat=true&sort=size&order=desc&limit=500")
 check("GET /api/files flat -> 200", r.status_code == 200)

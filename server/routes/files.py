@@ -6,10 +6,10 @@ sends opaque ids returned by the listing, never a path.
 
 import asyncio
 import logging
-import os
 
 from fastapi.responses import FileResponse
 
+from config.settings import files_limit_env_locked
 from db.repositories import contact_repo, message_repo
 from db.textmatch import fold, match_snippet
 from server import file_manager as fm
@@ -159,8 +159,10 @@ def register_routes(app, deps):
         usage = await asyncio.to_thread(manager.usage)
         limit = media_policy.disk_limit_bytes(settings)
         usage["limit_bytes"] = limit
-        usage["limit_locked"] = bool(os.environ.get("WHATSBOT_DISK_LIMIT_GB", "").strip())
+        usage["limit_locked"] = files_limit_env_locked()
         usage["percent"] = round(usage["total_bytes"] * 100 / limit, 1) if limit else None
+        # From 90% of the limit until it is reached: drives the "almost full" popup (same "Espaço usado" number).
+        usage["limit_warning"] = media_policy.limit_warning(usage["total_bytes"], limit)
         return _ok(usage)
 
     @app.get("/api/files/conversations")

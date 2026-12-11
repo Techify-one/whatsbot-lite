@@ -463,6 +463,25 @@ check("above the limit is full", mp.storage_full(GB + 1, GB) is True)
 check("the full-disk code and message are stable",
       mp.STORAGE_FULL_CODE == "storage_full" and "Arquivos" in mp.STORAGE_FULL_MESSAGE)
 
+section("Space limit warning: from 90% of the limit until it is reached")
+LIM = 10 * GB
+check("no limit -> no warning, whatever the use", mp.limit_warning(10 ** 15, 0) is False)
+check("negative limit or use -> no warning", mp.limit_warning(5, -1) is False and mp.limit_warning(-1, LIM) is False)
+check("empty disk -> no warning", mp.limit_warning(0, LIM) is False)
+check("just under 90% -> no warning", mp.limit_warning(LIM * 90 // 100 - 1, LIM) is False)
+check("exactly 90% -> warning", mp.limit_warning(LIM * 90 // 100, LIM) is True)
+check("between 90% and 100% -> warning", mp.limit_warning(LIM * 95 // 100, LIM) is True)
+check("just under the limit -> still a warning", mp.limit_warning(LIM - 1, LIM) is True)
+check("AT the limit there is no warning: the app already acts (red bar, downloads blocked)",
+      mp.limit_warning(LIM, LIM) is False and mp.storage_full(LIM, LIM) is True)
+check("above the limit -> no warning either", mp.limit_warning(LIM + 1, LIM) is False and mp.limit_warning(LIM * 3, LIM) is False)
+check("warning and full never overlap", all(
+    not (mp.limit_warning(u, 10) and mp.storage_full(u, 10)) for u in range(0, 25)))
+check("a 10-byte limit: 9 bytes is exactly 90%", mp.limit_warning(8, 10) is False and mp.limit_warning(9, 10) is True)
+check("junk limit means no limit, never a false alarm",
+      all(mp.limit_warning(10 ** 9, mp.disk_limit_bytes({"disk_limit_gb": v})) is False
+          for v in ("lixo", None, -3, float("nan"), float("inf"), [], {})))
+
 # used_bytes() must be the same number the "Espaço usado" bar shows, and must
 # follow deletions (that is how freeing space unblocks the download).
 usage = m.usage()

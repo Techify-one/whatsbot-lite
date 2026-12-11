@@ -58,6 +58,20 @@ def disk_limit_bytes(settings) -> int:
     except (TypeError, ValueError, OverflowError):
         return 0
 
+# The warning popup starts here (percent of the space limit), before the limit blocks downloads.
+LIMIT_WARN_PERCENT = 90
+
+def limit_warning(used_bytes: int, limit_bytes: int) -> bool:
+    """True from 90% of the space limit up to (not including) the limit itself.
+
+    At the limit the app already acts (:func:`storage_full`: the bar is red and
+    downloads are blocked), so the "almost full" warning is only for the stretch
+    before it. Integer arithmetic only, so exactly 90% never wobbles.
+    """
+    if limit_bytes <= 0 or used_bytes < 0 or used_bytes >= limit_bytes:
+        return False
+    return used_bytes * 100 >= limit_bytes * LIMIT_WARN_PERCENT
+
 def storage_full(used_bytes: int, limit_bytes: int) -> bool:
     """True when a limit is set and the space used has reached it.
 

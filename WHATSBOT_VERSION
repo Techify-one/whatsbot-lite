@@ -1,6 +1,10 @@
 {
-  "version": "0.3.4",
+  "version": "0.3.5",
   "changelog": [
+    {
+      "version": "0.3.5",
+      "description": "- Novo aviso quando o espaço de arquivos chega a 90% do limite, antes de os downloads serem bloqueados: ele mostra quanto já foi usado e leva direto para Arquivos\n- Para hospedagens que definem o limite de arquivos por variável de ambiente: o nome agora é WHATSBOT_FILES_LIMIT_GB (o nome antigo, WHATSBOT_DISK_LIMIT_GB, não é mais lido)"
+    },
     {
       "version": "0.3.4",
       "description": "- Os nomes de grupos mudam no painel quando são alterados no WhatsApp, sem perder o histórico\n- Motor do WhatsApp recomendado: GOWA 9.12.0, com recuperação automática no Linux sem AVX2\n- Novo layout opcional de Intenções, com edição em página, filtros, colunas e arquivos que a IA pode enviar\n- Ações em massa pedem confirmação; conversas abertas no filtro de não lidas permanecem na lista, e o menu ganha Tela inicial\n- Opção de responder uma conversa por vez, com intervalo configurável\n- Ao atingir o limite de espaço em Arquivos, o painel pausa downloads até liberar espaço"

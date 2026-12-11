@@ -33,6 +33,8 @@ export function useWebSocket({ onStatus, onQrUpdate, onGowaStatus, onConfigSaved
       gowa_update_available: onGowaUpdateAvailable,
       gowa_update_progress: onGowaUpdateProgress,
       gowa_update_done: onGowaUpdateDone,
+      // Files changed on disk: the "space almost full" warning (components/StorageWarnModal.js) rechecks the usage.
+      storage_changed: (d) => window.dispatchEvent(new CustomEvent('whatsbot:storage-changed', { detail: d })),
       // Outbound traffic to a number simulated by the Sandbox (gowa/sandbox.py).
       sandbox_event: (d) => window.dispatchEvent(new CustomEvent('whatsbot:sandbox', { detail: d })),
     });
