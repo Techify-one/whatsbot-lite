@@ -11,8 +11,9 @@
 // funções decidem, e tests/storage-warn.test.cjs confere a regra.
 
 const HOUR = 60 * 60 * 1000;
-// Quanto tempo "Agora não" silencia o aviso.
-export const SNOOZE_MS = 12 * HOUR;
+// Quanto tempo a caixa "Não mostrar nas próximas 24h" silencia o aviso. Sem a caixa marcada, "Agora não"
+// só fecha o popup nesta carga da página (volta ao abrir/atualizar), igual ao aviso de saldo baixo.
+export const SNOOZE_MS = 24 * HOUR;
 // De quanto em quanto tempo uma tela aberta confere o uso de novo (além de abrir a página e do WS storage_changed).
 export const POLL_MS = 30 * 60 * 1000;
 export const SNOOZE_KEY = 'whatsbot_storage_warn_snoozed_until';
@@ -64,9 +65,10 @@ export function warnText(state) {
 export const STORAGE_WARN_TEXT = {
   confirmLabel: 'Ir para Arquivos',
   closeLabel: 'Agora não',
+  snoozeLabel: 'Não mostrar nas próximas 24h',
 };
 
-// ---------------------------------------------------------------- "Agora não"
+// ---------------------------------------------------------------- "Não mostrar nas próximas 24h"
 
 function defaultStorage() {
   try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
@@ -85,7 +87,7 @@ export function isSnoozed(now = Date.now(), storage = defaultStorage()) {
   return now < readSnoozedUntil(storage);
 }
 
-/** "Agora não" (ou "Ir para Arquivos"): silencia o aviso por 12 h. Sem storage, não faz nada. */
+/** Caixa "Não mostrar nas próximas 24h" marcada: silencia o aviso por 24 h. Sem storage, não faz nada. */
 export function snooze(now = Date.now(), storage = defaultStorage()) {
   if (!storage) return;
   try { storage.setItem(SNOOZE_KEY, String(now + SNOOZE_MS)); } catch { /* storage cheio ou bloqueado: o aviso só volta a aparecer */ }

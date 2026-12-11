@@ -22,14 +22,19 @@ const html = htm.bind(h);
 // O WS avisa a cada arquivo que muda; junta rajadas numa consulta só.
 const STORAGE_EVENT_DEBOUNCE_MS = 3000;
 
+// `onClose(snooze)` e `onGoToFiles(snooze)` recebem o estado da caixa "Não mostrar nas próximas 24h".
 export function StorageWarnModal({ state, onClose, onGoToFiles }) {
   const goRef = useRef(null);
+  const [snoozeChecked, setSnoozeChecked] = useState(false);
+  // O Escape é registrado uma vez só (efeito sem dependências): lê a caixa por ref para não usar um valor velho.
+  const snoozeRef = useRef(false);
+  snoozeRef.current = snoozeChecked;
   const text = warnText(state);
 
   useEffect(() => {
     if (goRef.current) goRef.current.focus();
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(snoozeRef.current); }
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
@@ -37,7 +42,7 @@ export function StorageWarnModal({ state, onClose, onGoToFiles }) {
 
   return html`
     <div class="fixed inset-0 bg-black/50 z-[130] flex items-center justify-center p-4"
-         onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+         onClick=${(e) => { if (e.target === e.currentTarget) onClose(snoozeChecked); }}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="storage-warn-title"
            aria-describedby="storage-warn-msg"
            class="bg-wa-bg rounded-2xl shadow-2xl max-w-sm w-full p-6">
@@ -53,15 +58,21 @@ export function StorageWarnModal({ state, onClose, onGoToFiles }) {
           </div>
         </div>
         <div class="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-          <button type="button" onClick=${onClose}
+          <button type="button" onClick=${() => onClose(snoozeChecked)}
             class="px-4 py-2 rounded-lg text-[14px] border border-wa-border text-wa-text hover:bg-wa-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-wa-teal">
             ${STORAGE_WARN_TEXT.closeLabel}
           </button>
-          <button type="button" ref=${goRef} onClick=${onGoToFiles}
+          <button type="button" ref=${goRef} onClick=${() => onGoToFiles(snoozeChecked)}
             class="px-4 py-2 rounded-lg text-[14px] font-medium bg-wa-teal text-white hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wa-teal">
             ${STORAGE_WARN_TEXT.confirmLabel}
           </button>
         </div>
+        <label class="flex items-center gap-2 mt-4 text-[14px] text-wa-text cursor-pointer">
+          <input type="checkbox" checked=${snoozeChecked}
+            onChange=${(e) => setSnoozeChecked(e.target.checked)}
+            class="w-4 h-4 rounded border-wa-border accent-wa-teal" />
+          ${STORAGE_WARN_TEXT.snoozeLabel}
+        </label>
       </div>
     </div>
   `;
@@ -75,6 +86,8 @@ export function StorageWarnHost({ enabled }) {
   // O limite foi definido na tela Arquivos nesta sessão: a config do app.js ainda não sabe disso.
   const [limitJustSet, setLimitJustSet] = useState(false);
   const [, force] = useState(0);
+  // Fechado nesta carga da página (sem a caixa "Não mostrar nas próximas 24h"): volta ao abrir/atualizar.
+  const [closedNow, setClosedNow] = useState(false);
   const active = enabled || limitJustSet;
 
   useEffect(() => {
@@ -117,16 +130,18 @@ export function StorageWarnHost({ enabled }) {
   }, [active]);
 
   // Na própria tela Arquivos a barra de uso já mostra o quanto falta e a pessoa já está resolvendo.
-  if (!active || !usage || onFilesScreen() || !shouldShow(usage)) return null;
+  if (!active || !usage || closedNow || onFilesScreen() || !shouldShow(usage)) return null;
   const state = warnState(usage);
 
-  function dismiss() {
-    snooze();
-    force((n) => n + 1);
+  function dismiss(snoozeChecked) {
+    if (snoozeChecked) snooze();
+    setClosedNow(true);
   }
 
-  function goToFiles() {
-    snooze();
+  function goToFiles(snoozeChecked) {
+    if (snoozeChecked) snooze();
+    // Quem foi a Arquivos não precisa do aviso de volta ao sair de lá, na mesma carga da página.
+    setClosedNow(true);
     // Mesmo desvio do menu da engrenagem: empurra a URL e deixa o app.js reagir.
     nav.push('/arquivos');
     window.dispatchEvent(new PopStateEvent('popstate'));

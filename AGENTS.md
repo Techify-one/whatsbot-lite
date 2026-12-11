@@ -874,8 +874,9 @@ ele ser atingido** o app abre um popup em qualquer tela. É só aviso (nada é b
   `used >= limit` = `False`. Aviso e `storage_full` **nunca coincidem** (em `used == limit` já é o bloqueio, a barra vermelha). `used` é o
   mesmo "Espaço usado" da tela (`total_bytes`); nada extra é medido.
 - **API**: `GET /api/files/usage` devolve `limit_warning` (bool) pronto; o frontend não recalcula a regra.
-- **Frontend**: lógica pura em [storageWarn.js](web/static/js/utils/storageWarn.js) (textos, "Agora não" 12 h em `localStorage`
-  `whatsbot_storage_warn_snoozed_until`) e popup global [StorageWarnModal.js](web/static/js/components/StorageWarnModal.js)
+- **Frontend**: lógica pura em [storageWarn.js](web/static/js/utils/storageWarn.js) (textos; a caixa **"Não mostrar nas próximas 24h"** grava 24 h em `localStorage`
+  `whatsbot_storage_warn_snoozed_until`. **Sem a caixa marcada**, "Agora não"/"Ir para Arquivos"/× só fecham o popup nesta carga da
+  página (`closedNow`), então ele volta ao abrir ou atualizar, igual ao `LowBalanceModal`) e popup global [StorageWarnModal.js](web/static/js/components/StorageWarnModal.js)
   (`StorageWarnHost`, montado UMA vez no `app.js`, ao lado do `StorageFullHost`). **Sem limite (`config.disk_limit_gb` = 0) o host não faz
   request nem agenda timer.** Com limite consulta `/api/files/usage` ao abrir, a cada 30 min e no WS `storage_changed` (o `useWebSocket` o
   repassa como o evento `whatsbot:storage-changed`). Quem define o limite pela própria tela Arquivos dispara `whatsbot:storage-limit-saved`

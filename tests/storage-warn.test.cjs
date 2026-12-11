@@ -72,17 +72,18 @@ test('o texto fala do limite de espaço de arquivos, nunca de pausa ou de limite
   assert.equal(warnText(null), null);
 });
 
-test('"Agora não" silencia o aviso por 12 horas', async () => {
-  const { snooze, isSnoozed, shouldShow, SNOOZE_MS } = await load(MOD);
-  assert.equal(SNOOZE_MS, 12 * HOUR);
+test('a caixa "Não mostrar nas próximas 24h" silencia o aviso por 24 horas', async () => {
+  const { snooze, isSnoozed, shouldShow, SNOOZE_MS, STORAGE_WARN_TEXT } = await load(MOD);
+  assert.equal(SNOOZE_MS, 24 * HOUR);
+  assert.equal(STORAGE_WARN_TEXT.snoozeLabel, 'Não mostrar nas próximas 24h');
   const st = fakeStorage();
   assert.equal(isSnoozed(NOW, st), false, 'nada silenciado de início');
   assert.equal(shouldShow(usage(), NOW, st), true);
   snooze(NOW, st);
-  assert.equal(isSnoozed(NOW + 11 * HOUR, st), true);
-  assert.equal(shouldShow(usage(), NOW + 11 * HOUR, st), false);
-  assert.equal(isSnoozed(NOW + 12 * HOUR, st), false, 'passou das 12 h: volta a avisar');
-  assert.equal(shouldShow(usage(), NOW + 12 * HOUR, st), true);
+  assert.equal(isSnoozed(NOW + 23 * HOUR, st), true);
+  assert.equal(shouldShow(usage(), NOW + 23 * HOUR, st), false);
+  assert.equal(isSnoozed(NOW + 24 * HOUR, st), false, 'passou das 24 h: volta a avisar');
+  assert.equal(shouldShow(usage(), NOW + 24 * HOUR, st), true);
 });
 
 test('shouldShow: sem limite, abaixo de 90% ou já no limite nunca mostra, adiado ou não', async () => {
@@ -128,6 +129,20 @@ test('a consulta só existe com limite: o host recebe enabled e o app.js o liga 
   assert.match(read('web/static/js/components/FileManager.js'), /whatsbot:storage-limit-saved/);
   const ws = read('web/static/js/hooks/useWebSocket.js');
   assert.match(ws, /storage_changed: \(d\) => window\.dispatchEvent\(new CustomEvent\('whatsbot:storage-changed'/);
+});
+
+test('"Agora não" e "Ir para Arquivos" só silenciam por 24 h com a caixa marcada', () => {
+  const host = read('web/static/js/components/StorageWarnModal.js');
+  // A caixa existe no popup e o estado dela segue para os dois botões, para o Escape e para o clique fora.
+  assert.match(host, /type="checkbox"/);
+  assert.match(host, /STORAGE_WARN_TEXT\.snoozeLabel/);
+  assert.match(host, /onClose\(snoozeChecked\)/);
+  assert.match(host, /onGoToFiles\(snoozeChecked\)/);
+  assert.match(host, /onClose\(snoozeRef\.current\)/);
+  // Só grava o adiamento (localStorage) com a caixa marcada; sem ela o popup fecha só nesta carga da página.
+  assert.match(host, /if \(snoozeChecked\) snooze\(\);/);
+  assert.doesNotMatch(host, /^\s*snooze\(\);/m);
+  assert.match(host, /setClosedNow\(true\)/);
 });
 
 test('o popup não abre na própria tela Arquivos (a barra de uso já mostra o quanto falta)', () => {
