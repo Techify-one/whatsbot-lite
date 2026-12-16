@@ -133,8 +133,13 @@ def is_discardable_path(path: str | None, statics_media_dir: Path, data_dir: Pat
         if not p.is_absolute():
             p = data_dir / p
         root = statics_media_dir.resolve()
-        if p.is_symlink():
+        if '..' in p.parts or statics_media_dir.is_symlink() or p.is_symlink():
             return None
+        for parent in p.parents:
+            if parent == statics_media_dir:
+                break
+            if parent.is_symlink():
+                return None
         resolved = p.resolve()
         if root not in resolved.parents:
             return None

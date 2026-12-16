@@ -349,6 +349,17 @@ def test_system_help_adds_specific_link_when_model_omits_it():
     )
     assert proxy_result.endswith("[Abrir proxy do WhatsApp](http://localhost:8080/painel?aba=sistema#gowa-proxy)")
 
+    history_result = _ensure_system_help_link(
+        "Como importo as conversas antigas com áudios?", "Abra o painel.",
+        "http://localhost:8080",
+    )
+    assert history_result.endswith(
+        "[Abrir importação de histórico](http://localhost:8080/painel?aba=sistema#historico-whatsapp)")
+    scroll_result = _ensure_system_help_link(
+        "Como vejo mensagens antigas da conversa?", "Role para cima.", "http://localhost:8080",
+    )
+    assert "historico-whatsapp" not in scroll_result
+
 
 def test_system_help_panel_links_point_to_real_tabs_and_targets():
     knowledge = (ROOT / "agent" / "SYSTEM_HELP.md").read_text(encoding="utf-8")

@@ -90,7 +90,7 @@ O painel separa as configurações em três abas:
 
 - **Agente** reúne ativação da IA, instruções, contexto e comportamento das respostas. [Abrir aba Agente]({{base_url}}/painel?aba=agente)
 - **Modelos e mídia** reúne chave de API, modelos, leitura de áudios, imagens e documentos e o download automático de arquivos. [Abrir aba Modelos e mídia]({{base_url}}/painel?aba=modelos-midia)
-- **Sistema** reúne acesso, atualizações, importar e exportar, banco de dados e o motor do WhatsApp. [Abrir aba Sistema]({{base_url}}/painel?aba=sistema)
+- **Sistema** reúne acesso, atualizações, importar e exportar pacotes, importar o histórico do WhatsApp, banco de dados e o motor do WhatsApp. [Abrir aba Sistema]({{base_url}}/painel?aba=sistema)
 
 Cada opção abaixo tem um link direto. Ao abrir esse link, o WhatsBot-Lite seleciona a aba certa e leva a pessoa até a configuração.
 
@@ -436,6 +436,39 @@ A mesma tela mostra **Recomendada nesta versão** para você comparar com a vers
 
 **Requisito mínimo de processador.** No **Linux** (incluindo Docker e Coolify), o motor do WhatsApp a partir da versão 9.8 funciona também em **processadores antigos** (sem AVX2): o WhatsBot-Lite percebe sozinho e, na primeira vez, faz um download extra automático de cerca de 17 MB da versão oficial que roda nesses processadores. Não é preciso instalar nada nem configurar nada. Se nem isso for possível (por exemplo, sem internet), a atualização não é instalada: aparece o aviso **Ambiente incompatível com a versão do GOWA** e a versão atual continua funcionando. O painel então deixa de oferecer atualizações do GOWA e mostra um botão **Baixar a última versão compatível (9.7.0)**. Quem trocou para um computador mais novo, ou quando a internet voltar, usa **Testar de novo** no aviso para voltar a receber atualizações. No **Windows** e no **Mac** não há requisito extra hoje, mas isso pode mudar conforme a forma como cada versão do motor é publicada; processadores antigos nesses sistemas não foram testados.
 
+
+### Importar conversas anteriores do WhatsApp
+
+Traz para o WhatsBot-Lite as conversas que já existiam no WhatsApp antes da conexão. É opcional e só acontece quando você pede: nada é importado sozinho ao reconectar.
+
+- **Na primeira configuração:** na tela do QR Code, marque **Quero importar conversas anteriores** antes de ler o código. Depois de conectar, o formulário aparece. Você pode iniciar a importação e tocar em **Continuar configuração** sem esperar ela terminar. Sem marcar a caixa, a configuração segue como sempre.
+- **A qualquer momento:** em **Painel → Sistema → Importar histórico do WhatsApp**, com o WhatsApp já conectado. Não é preciso desconectar, ler outro QR Code, ter saldo nem configurar a IA. O botão **Iniciar importação** é separado de **Salvar configurações**.
+
+Como usar:
+
+1. Confira a conta conectada mostrada na tela.
+2. Em **Importar a partir de**, escolha o dia inicial. A importação vai da meia-noite desse dia até agora, em conversas individuais, grupos e arquivadas. Não aceita data futura.
+3. Em **Tentar baixar também**, marque o que quiser, em qualquer combinação: **Áudios e mensagens de voz**, **Imagens** e **Documentos e outros arquivos** (PDF, Word, planilhas, apresentações, ZIP e qualquer outro formato enviado como arquivo). Sem nenhuma marcada, a importação é **Só mensagens**: traz textos, legendas, horários e quem escreveu, e as mídias aparecem como balões sem o arquivo. Vídeos e figurinhas não são baixados. Uma foto enviada "como documento" conta como documento.
+4. Toque em **Iniciar importação**.
+
+O que saber:
+
+- As conversas arquivadas também entram. Uma conversa nova vai para **Arquivados** se o WhatsApp informar esse estado na hora da importação. Quando essa informação não chega, a conversa pode aparecer na caixa de entrada. Para conversas que já existem no WhatsBot-Lite, a importação mantém a organização atual.
+- Se atingir o limite de armazenamento, o sistema mantém as mensagens e para de baixar anexos. Libere espaço em [Arquivos]({{base_url}}/arquivos) e repita a importação para buscar os arquivos que faltaram.
+- O WhatsApp pode não fornecer todo o período nem alguns arquivos antigos. Áudios, imagens e documentos podem ocupar bastante espaço em disco (veja em [Arquivos]({{base_url}}/arquivos)).
+- A importação não envia respostas, não marca nada como lido e não usa a IA nem créditos. As mensagens importadas podem servir de contexto para as próximas respostas da IA.
+- O objetivo é trazer as mensagens anteriores às que já estão no WhatsBot-Lite. Lacunas no meio de conversas antigas podem continuar.
+- A tela mostra a etapa atual e números reais (conversas examinadas, mensagens adicionadas, arquivos baixados e indisponíveis). Não existe porcentagem, porque não dá para saber quanto histórico o celular ainda guarda.
+- Pode fechar a página: a importação continua e o andamento aparece de novo ao voltar. Para parar, use **Cancelar importação**. O que já foi importado continua nas conversas.
+- Pode repetir quantas vezes quiser. Mensagens não são duplicadas e só os arquivos que faltam são buscados: por exemplo, importe só mensagens hoje e repita amanhã marcando **Imagens** para trazer apenas as fotos. Desmarcar uma opção nunca apaga arquivos.
+- Se o WhatsBot-Lite reiniciar ou a conta mudar durante a importação, ela aparece como **interrompida**: basta iniciar de novo.
+- Para tentar recuperar um arquivo recebido que ficou sem download, use **Baixar** no balão com a mesma conta conectada. Para envios seus, repita a importação com o tipo selecionado. A importação não restaura arquivos que você removeu em **Arquivos**.
+- Para salvar um documento importado, toque no nome dele na conversa. Em [Arquivos]({{base_url}}/arquivos), os PDFs reconhecidos têm prévia. Word, planilhas, ZIP e formatos sem prévia ficam disponíveis para download. A opção de anexos não muda o download automático das próximas mensagens.
+- Se o painel avisar que este WhatsBot-Lite já tinha conversas de antes, é porque as mensagens importadas vão para a mesma base dessas conversas. Se outro número já esteve conectado aqui, as conversas dos dois ficam juntas; marque a confirmação só se estiver de acordo.
+- Se o painel avisar que a importação está bloqueada, este WhatsBot-Lite já recebeu histórico de outro número. Para não misturar conversas de contas diferentes, não é possível importar o histórico de outra conta na mesma instalação.
+- Se aparecer que a versão do motor do WhatsApp não consegue pedir mensagens antigas ao celular, só o que a conexão já recebeu é importado. Veja [versão do GOWA]({{base_url}}/painel?aba=sistema#gowa-version).
+
+[Abrir importação de histórico]({{base_url}}/painel?aba=sistema#historico-whatsapp)
 
 ### Configurar o proxy da conexão do WhatsApp
 

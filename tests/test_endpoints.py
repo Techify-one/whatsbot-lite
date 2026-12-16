@@ -176,6 +176,29 @@ check("POST /api/auth/login (no pw set) -> 400", r.status_code == 400)
 # ═══════════════════════════════════════════════════════════════════
 #  3. Config
 # ═══════════════════════════════════════════════════════════════════
+section("History import")
+_history = '/api/whatsapp/history-import'
+mock_gowa_client.history_account.return_value = '5511999990001'
+_history_request = {'expected_account':'5511999990001', 'start_at':'2025-01-01T00:00:00-03:00'}
+check('History: status scoped to account', client.get(_history + '/status').json()['data']['account'] == '5511999990001')
+for key, invalid in [('start_at', '2020-01-01'), ('start_at', '2999-01-01T00:00:00Z'), ('include_audio', 1),
+                     ('include_documents', 'yes'), ('path', '/tmp')]:
+    check('History: reject ' + key, client.post(_history, json={**_history_request, key: invalid}).status_code == 400)
+check('History: stale account', client.post(_history, json={**_history_request, 'expected_account':'123456'}).status_code == 409)
+with TestClient(app) as hc:
+    mock_gowa_client.history_page.return_value = []
+    started = hc.post(_history, json=_history_request)
+    check('History: start', started.status_code == 202)
+    rid = started.json()['data']['run_id']
+    check('History: conflict', hc.post(_history, json=_history_request).status_code == 409)
+    check('History: wrong run', hc.post(_history + '/unknown/cancel').status_code == 409)
+    check('History: cancel', hc.post(_history + '/' + rid + '/cancel').status_code == 200)
+    for _ in range(50):
+        if hc.get(_history + '/status').json()['data']['run']['status'] == 'cancelled':
+            break
+        time.sleep(0.02)
+    check('History: cancel persisted', hc.get(_history + '/status').json()['data']['run']['status'] == 'cancelled')
+
 section("Config")
 
 r = client.get("/api/config")
@@ -1452,6 +1475,9 @@ check("POST /auth/login (wrong) -> 401", r.status_code == 401)
 r = client.get("/api/config")
 check("GET /api/config (no auth) -> 401", r.status_code == 401)
 
+check('History: auth required', client.get(_history + '/status').status_code == 401
+      and client.post(_history, json=_history_request).status_code == 401
+      and client.post(_history + '/unknown/cancel').status_code == 401)
 # API endpoint with auth
 r = client.get("/api/config", headers={"Authorization": f"Bearer {token}"})
 check("GET /api/config (with auth) -> 200", r.status_code == 200)

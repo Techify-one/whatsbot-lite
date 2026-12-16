@@ -82,6 +82,20 @@ export async function refreshQr() {
   return request('POST', '/api/qr/refresh');
 }
 
+// ── WhatsApp history import ────────────────────────────────────────
+
+export async function getHistoryImportStatus() {
+  return request('GET', '/api/whatsapp/history-import/status');
+}
+
+export async function startHistoryImport(payload) {
+  return request('POST', '/api/whatsapp/history-import', payload);
+}
+
+export async function cancelHistoryImport(runId) {
+  return request('POST', `/api/whatsapp/history-import/${encodeURIComponent(runId)}/cancel`);
+}
+
 // ── Setup wizard ───────────────────────────────────────────────────
 
 export async function setupRequestKey() {

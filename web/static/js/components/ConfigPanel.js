@@ -7,6 +7,7 @@ import { DatabaseSettings } from './DatabaseSettings.js';
 import { GowaSettings } from './GowaSettings.js';
 import { PortabilitySettings } from './portability/PortabilitySettings.js';
 import { IntentSettings } from './IntentSettings.js';
+import { HistoryImport } from './HistoryImport.js';
 
 import nav from '../utils/navigation.js';
 
@@ -65,6 +66,7 @@ const PANEL_TARGET_TABS = {
   importar: 'system',
   exportar: 'system',
   portabilidade: 'system',
+  'historico-whatsapp': 'system',
 };
 
 function panelTabFromLocation() {
@@ -156,7 +158,7 @@ const DEFAULT_AUTODOWNLOAD = {
   document: { individual: false, group: false },
 };
 
-export function ConfigPanel({ config, saving, onSave, onNotify }) {
+export function ConfigPanel({ config, saving, onSave, onNotify, connected, account }) {
   const [activeTab, setActiveTab] = useState(panelTabFromLocation);
   const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState('');
@@ -1176,6 +1178,11 @@ export function ConfigPanel({ config, saving, onSave, onNotify }) {
       <//>
 
       <!-- Section: Avancado -->
+      <!-- Runs on its own button, independent of "Salvar configurações". -->
+      <${Section} id="historico-whatsapp" title="Importar histórico do WhatsApp" active=${activeTab === 'system'}>
+        <${HistoryImport} phoneMode=${config?.privacy_phone_display} id="panel-history-import" connected=${connected} account=${account} active=${activeTab === 'system'} />
+      <//>
+
       <${Section} id="advanced" title="Avançado" active=${activeTab === 'system'}>
         <!-- Max Executions -->
         <div id="max-executions" class="scroll-mt-4">

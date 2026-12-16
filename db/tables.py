@@ -16,6 +16,7 @@ existing data (column type ``Float``). A future migration could move them to
 from __future__ import annotations
 
 from sqlalchemy import (
+    BigInteger,
     Column,
     Float,
     ForeignKey,
@@ -102,7 +103,22 @@ messages = Table(
     # downloading it under that name. NULL = none known: WhatsApp only carries a
     # name for documents, and rows from before this column are read from `content`.
     Column("media_name", Text),
+    # NULL on live messages. The original chat JID can differ from the saved BR number.
+    Column("history_account", Text),
+    Column("history_jid", Text),
+    Column("history_size", BigInteger),
 )
+# Single fenced import for this installation, including workers sharing PostgreSQL.
+history_import = Table(
+    "history_import", metadata,
+    Column("slot", Text, primary_key=True),
+    Column("account", Text, nullable=False),
+    Column("run_id", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("updated_at", Float, nullable=False),
+    Column("summary", Text, nullable=False),
+)
+Index("idx_history_source", messages.c.history_account, messages.c.contact_id, messages.c.msg_id, unique=True)
 Index("idx_msg_contact_ts", messages.c.contact_id, messages.c.ts)
 Index("idx_msg_id", messages.c.msg_id)
 Index("idx_msg_media_path", messages.c.media_path)

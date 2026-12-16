@@ -1181,8 +1181,8 @@ def register_routes(app, deps):
                     logger.info("[Batch] Processing %d text messages from %s: %s",
                                 len(text_parts), phone, combined[:80])
                     last_msg_id = text_msg_ids[-1] if text_msg_ids else None
-                    contact.add_message("user", combined, msg_id=last_msg_id,
-                                        reply_to_msg_id=text_reply_to)
+                    await asyncio.to_thread(contact.add_message, "user", combined, msg_id=last_msg_id,
+                                            reply_to_msg_id=text_reply_to, batch_ids=text_msg_ids)
                     await emit_with_filter("message.saved", {
                         "phone": phone, "text": combined, "msg_id": last_msg_id,
                         "media_type": None, "media_path": None,

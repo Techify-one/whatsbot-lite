@@ -142,12 +142,12 @@ class ContactMemory:
                     status: str | None = None, msg_id: str | None = None,
                     reply_to_msg_id: str | None = None,
                     media_state: str | None = None,
-                    media_name: str | None = None):
+                    media_name: str | None = None, batch_ids: list[str] | None = None):
         message_repo.add(
             self.id, role, content,
             media_type=media_type, media_path=media_path,
             status=status, msg_id=msg_id, reply_to_msg_id=reply_to_msg_id,
-            media_state=media_state, media_name=media_name,
+            media_state=media_state, media_name=media_name, batch_ids=batch_ids,
         )
         # Touch updated_at
         contact_repo.update(self.id)
@@ -250,7 +250,7 @@ class ContactMemory:
             elif mt == "image" and m["role"] == "user":
                 # A discarded/removed image has no media_path: the saved text
                 # (description or placeholder) is all the model gets.
-                if i == last_image_idx and m.get("media_path"):
+                if i == last_image_idx and m.get("media_path") and not m.get("imported_history"):
                     content = _build_image_content(m.get("media_path", ""), m.get("content", ""))
                 else:
                     content = m.get("content") or "[Imagem enviada pelo contato]"

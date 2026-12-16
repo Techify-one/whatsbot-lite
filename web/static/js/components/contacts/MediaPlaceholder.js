@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import htm from 'htm';
 import { downloadMessageMedia } from '../../services/api.js';
 import { isStorageFullResponse, showStorageFull } from '../../utils/storageFull.js';
+import { documentName } from '../../utils/documentName.js';
 
 const html = htm.bind(h);
 
@@ -40,7 +41,9 @@ export function MediaPlaceholder({ phone, message, readOnly = false }) {
   const kind = message.media_type;
   const noun = NOUN[kind] || 'Arquivo';
   const removed = message.media_state === 'removed';
-  const canTry = !readOnly && !!message.msg_id;
+  // The server only fetches received files again: no button that would always fail.
+  const canTry = !readOnly && !!message.msg_id && message.role === 'user';
+  const docName = kind === 'document' ? documentName(message) : '';
 
   async function download(e) {
     e.stopPropagation();
@@ -66,6 +69,9 @@ export function MediaPlaceholder({ phone, message, readOnly = false }) {
           ${removed ? `${REMOVED[kind] || 'Arquivo removido'} para liberar espaço` : `${noun} não baixado`}
         </span>
       </div>
+      ${docName && docName !== 'Documento' ? html`
+        <span class="text-[12.5px] leading-[16px] text-wa-text break-all">${docName}</span>
+      ` : null}
       ${canTry ? html`
         <button
           type="button"

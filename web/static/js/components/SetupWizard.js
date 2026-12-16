@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { fetchQrBlob, refreshQr, setupRequestKey, setupKeyStatus } from '../services/api.js';
 import { formatPhone } from './QRCode.js';
+import { HistoryImport } from './HistoryImport.js';
 
 const html = htm.bind(h);
 
@@ -68,6 +69,10 @@ export function SetupWizard({ status, qrAvailable, qrVersion, config, onComplete
   const [qrImgSrc, setQrImgSrc] = useState(null);
   const [qrImgError, setQrImgError] = useState(false);
   const advancedRef = useRef(false);
+  // Opt-in for the history import: unchecked keeps the original auto-advance.
+  const [wantsImport, setWantsImport] = useState(false);
+  const wantsImportRef = useRef(false);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     if (step !== 1 || status.connected) return;
@@ -85,11 +90,12 @@ export function SetupWizard({ status, qrAvailable, qrVersion, config, onComplete
 
   useEffect(() => () => { if (qrImgSrc) URL.revokeObjectURL(qrImgSrc); }, []);
 
-  // Auto-advance to step 2 once WhatsApp is connected.
+  // Auto-advance to step 2 once WhatsApp is connected, or to the history
+  // import form for whoever ticked the opt-in.
   useEffect(() => {
     if (step === 1 && status.connected && !advancedRef.current) {
       advancedRef.current = true;
-      const t = setTimeout(() => setStep(2), 1200);
+      const t = setTimeout(() => (wantsImportRef.current ? setImportOpen(true) : setStep(2)), 1200);
       return () => clearTimeout(t);
     }
   }, [step, status.connected]);
@@ -209,7 +215,27 @@ export function SetupWizard({ status, qrAvailable, qrVersion, config, onComplete
   const btnPrimary = 'px-5 py-2.5 rounded-lg text-sm font-semibold bg-wa-teal hover:bg-wa-tealDark text-white shadow-md shadow-wa-teal/30 transition-colors disabled:opacity-60 disabled:cursor-not-allowed';
   const btnGhost = 'px-5 py-2.5 rounded-lg text-sm font-medium border-2 border-wa-border bg-wa-bg hover:bg-wa-hover text-wa-text transition-colors';
 
+  function toggleWantsImport(e) {
+    wantsImportRef.current = e.currentTarget.checked;
+    setWantsImport(e.currentTarget.checked);
+  }
+
+  function renderImport() {
+    return html`
+      <div class="flex flex-col text-left">
+        <div class="text-center mb-4">
+          <h2 class="text-xl font-bold text-wa-text mb-1">Importar conversas anteriores</h2>
+          <p class="text-sm text-wa-secondary">
+            Opcional. Você pode continuar a configuração enquanto a importação acontece.
+          </p>
+        </div>
+        <${HistoryImport} phoneMode=${config?.privacy_phone_display} id="wizard-history-import" connected=${status.connected} account=${status.bot_phone} />
+      </div>
+    `;
+  }
+
   function renderStep1() {
+    if (importOpen) return renderImport();
     return html`
       <div class="flex flex-col items-center text-center">
         <h2 class="text-xl font-bold text-wa-text mb-1">Conecte seu WhatsApp</h2>
@@ -238,6 +264,10 @@ export function SetupWizard({ status, qrAvailable, qrVersion, config, onComplete
             </div>
           `}
         </div>
+        <label class="flex items-center gap-2 text-sm text-wa-text cursor-pointer mb-2">
+          <input type="checkbox" checked=${wantsImport} onChange=${toggleWantsImport} class="w-4 h-4 accent-wa-teal" />
+          Quero importar conversas anteriores
+        </label>
         ${status.connected ? html`
           <p class="text-sm text-wa-teal font-medium">Avançando...</p>
         ` : html`
@@ -455,6 +485,9 @@ export function SetupWizard({ status, qrAvailable, qrVersion, config, onComplete
   }
 
   function renderFooter() {
+    if (step === 1 && importOpen) {
+      return html`<button onClick=${() => setStep(2)} class=${btnPrimary}>Continuar configuração</button>`;
+    }
     if (step === 1) {
       return html`
         <div class="flex flex-col items-center gap-2">

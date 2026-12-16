@@ -2,7 +2,7 @@ import logging
 import mimetypes
 import uuid
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 
@@ -85,7 +85,7 @@ class GOWAClient:
 
     def _request(self, method: str, path: str, raw: bool = False,
                  skip_device_header: bool = False,
-                 raise_on_error: bool = False, **kwargs) -> dict | bytes | None:
+                 raise_on_error: bool = False, private: bool = False, **kwargs) -> dict | bytes | None:
         url = f"{self.base_url}{path}"
         if skip_device_header:
             headers = kwargs.pop("headers", {})
@@ -100,7 +100,7 @@ class GOWAClient:
                     return resp.content
                 return resp.json() if resp.text else {}
         except httpx.ConnectError:
-            logger.debug("GOWA not reachable at %s", url)
+            logger.debug("GOWA not reachable at %s", "history" if private else url)
             if raise_on_error:
                 raise GOWASendError(
                     "WhatsApp não está acessível. Verifique se o serviço está rodando.",
@@ -108,7 +108,7 @@ class GOWAClient:
                 )
             return None
         except httpx.HTTPStatusError as e:
-            logger.error("GOWA HTTP %s %s -> %s", method, path, e.response.status_code)
+            logger.error("GOWA HTTP %s %s -> %s", method, "history" if private else path, e.response.status_code)
             if raise_on_error:
                 status = e.response.status_code
                 # Try to extract error message/code from GOWA response
@@ -133,6 +133,9 @@ class GOWAClient:
                         detail or "WhatsApp recusou o envio (reach-out timelock, erro 463).",
                         error_type="reachout_timelock",
                     )
+                if private:
+                    reason = 'no_anchor' if status == 400 and 'anchor' in blob else 'unsupported' if status in (404, 405) else 'api'
+                    raise GOWASendError('Falha ao consultar histórico.', reason)
                 msg = f"Erro da API do WhatsApp (HTTP {status})"
                 if detail:
                     msg += f": {detail}"
@@ -141,7 +144,7 @@ class GOWAClient:
         except GOWASendError:
             raise
         except Exception as e:
-            logger.error("GOWA request error: %s", e)
+            logger.error("GOWA request error: %s", type(e).__name__ if private else e)
             if raise_on_error:
                 raise GOWASendError(
                     f"Erro ao enviar mensagem: {e}",
@@ -579,6 +582,46 @@ class GOWAClient:
 
     # ── Chats ─────────────────────────────────────────────────────
 
+    def history_account(self) -> str:
+        """Only trust the currently selected, connected device (never another slot)."""
+        status = self.get_status() or {}
+        data = status.get('results', status.get('data', status))
+        if not isinstance(data, dict) or data.get('is_logged_in') is not True or data.get('is_connected') is False:
+            return ''
+        if data.get('device_id', self.device_id) != self.device_id:
+            return ''
+        jid = data.get('jid')
+        if not jid:
+            device = next((d for d in self.list_devices() if d.get('id') == self.device_id), {})
+            jid = device.get('jid') or device.get('phone_number')
+        user, _, server = str(jid or '').partition('@')
+        number = user.split(':')[0].lstrip('+')
+        return number if number.isascii() and number.isdigit() and server in ('', 's.whatsapp.net') else ''
+
+    def history_page(self, offset: int, *, jid: str = '', start: str = '', end: str = '',
+                     limit: int = 100) -> list[dict]:
+        """Strict unlike get_chats: a network error must not look like a last page."""
+        path = f'/chat/{quote(jid, safe="@")}/messages' if jid else '/chats'
+        params = {'limit': limit, 'offset': offset}
+        if start:
+            params['start_time'] = start
+        if end:
+            params['end_time'] = end
+        raw = self._request('GET', path, params=params, raise_on_error=True, private=True)
+        result = raw.get('results', raw) if isinstance(raw, dict) else raw
+        rows = result.get('data') if isinstance(result, dict) else result
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise GOWASendError('Resposta de histórico inválida.')
+        return rows
+
+    def request_history(self, jid: str) -> dict:
+        response = self._request('POST', f'/chat/{quote(jid, safe="@")}/history',
+                                 json={'count': 50}, raise_on_error=True, private=True)
+        result = response.get('results', response) if isinstance(response, dict) else None
+        if not isinstance(result, dict) or result.get('status') != 'requested' or result.get('chat_jid', jid) != jid:
+            raise GOWASendError('O pedido de histórico não foi confirmado.')
+        return result
+
     def get_chats(self, limit: int = 20) -> list[dict]:
         """Get list of chats."""
         result = self._request("GET", f"/chats?limit={limit}")
@@ -705,6 +748,8 @@ class GOWAClient:
             detail = str(body.get("message") or body.get("error") or "")
         if resp.status_code >= 400:
             low = detail.lower()
+            if "exceeds the maximum limit" in low or resp.status_code == 413:
+                raise GOWASendError("O arquivo ultrapassa o limite do WhatsApp.", error_type="oversize")
             gone = any(s in low for s in (
                 "403", "404", "410", "not found", "expired", "no longer",
                 "failed to download media", "media not available",

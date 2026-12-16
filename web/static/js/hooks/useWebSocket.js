@@ -24,6 +24,7 @@ export function useWebSocket({ onStatus, onQrUpdate, onGowaStatus, onConfigSaved
       message_reaction: onMessageReaction,
       message_media_updated: onMediaUpdated,
       avatar_updated: onAvatarUpdated,
+      history_import_done: onContactListEvent ? () => onContactListEvent({ type: 'history' }) : undefined,
       contact_deleted: onContactListEvent ? (d) => onContactListEvent({ ...d, type: 'deleted' }) : undefined,
       contact_archived: onContactListEvent ? (d) => onContactListEvent({ ...d, type: 'archived' }) : undefined,
       contact_pinned: onContactListEvent ? (d) => onContactListEvent({ ...d, type: 'pinned' }) : undefined,

@@ -36,6 +36,14 @@ logger = logging.getLogger(__name__)
 # root key (what the API exposes) -> directory name under ``statics/``
 ROOTS: dict[str, str] = {"received": "media", "sent": "operator"}
 
+#: Folder inside each root for documents recovered from imported WhatsApp
+#: history. ``/statics`` refuses it (see ``history_media.ProtectedStaticFiles``):
+#: those files only go out through the authenticated ``/api/files`` endpoints.
+PROTECTED_DIR = "private"
+#: Extension given there to content whose type could not be verified; the
+#: preview endpoint serves such a file only as a download.
+NEUTRAL_EXT = ".bin"
+
 IMAGE_EXT = frozenset({
     ".jpg", ".jpeg", ".jpe", ".jfif", ".pjpeg", ".pjp", ".png", ".gif", ".webp", ".avif",
     ".bmp", ".tif", ".tiff", ".heic", ".heif",
@@ -233,6 +241,8 @@ def _sniff_media(head: bytes) -> str | None:
         return "audio/mp4" if brand in (b"M4A ", b"M4B ") else "video/mp4"
     if head.startswith(b"\x1a\x45\xdf\xa3"):
         return "video/webm"
+    if head.startswith(b"#!AMR"):
+        return "audio/amr"
     return None
 
 
@@ -267,12 +277,21 @@ def preview_mime(path: Path) -> str | None:
     return _sniff_media(head) or ("text/plain" if _looks_like_text(head) else None)
 
 
+def content_mime(path: Path) -> str | None:
+    """Media/PDF type by the file's first bytes alone, ignoring its extension."""
+    try:
+        with open(path, "rb") as f:
+            return _sniff_media(f.read(_SNIFF_BYTES))
+    except OSError:
+        return None
+
 #: Extension to give a file that arrived without one, by what it really is.
 #: Plain text is left out on purpose: there is no honest guess between .txt/.csv/...
 _EXT_BY_MIME: dict[str, str] = {
     "image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp",
     "image/avif": ".avif", "image/heic": ".heic",
     "audio/ogg": ".ogg", "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/wav": ".wav",
+    "audio/amr": ".amr",
     "video/mp4": ".mp4", "video/webm": ".webm",
     "application/pdf": ".pdf",
 }
@@ -520,7 +539,8 @@ class FileManager:
             for e in entries:
                 rest = e.rel[len(prefix):]
                 head, slash, _ = rest.partition("/")
-                if slash:
+                # Protected documents show as loose files; the folder is an implementation detail.
+                if slash and not (not prefix and head == PROTECTED_DIR):
                     d = dirs.setdefault(head, {"size": 0, "count": 0, "mtime": 0.0})
                     d["size"] += e.size
                     d["count"] += 1

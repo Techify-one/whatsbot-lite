@@ -740,6 +740,34 @@ estado por polling. Fechar/trocar a tela deve abortar somente o `fetch` do front
 pelo botão continua usando `POST /api/chat/runs/{run_id}/cancel`. Esse estado ativo é por processo: um
 reinício do WhatsBot-Lite encerra tarefas em curso, mas fechar o navegador não.
 
+## Importação nativa do histórico do WhatsApp
+
+É uma operação explícita, oferecida no QR do `/wizard` e em `/painel?aba=sistema#historico-whatsapp`.
+`HistoryImport.js` envia o início do dia local com fuso, número esperado e três opções independentes (áudio,
+imagem, documento). Desmarcadas = nenhuma chamada de download. Não altera `media_autodownload`.
+`server/routes/history_import.py` expõe `POST /api/whatsapp/history-import`, `GET .../status` e
+`POST .../{run_id}/cancel` pela autenticação comum. `server/history_import.py` lê páginas de conversas e
+mensagens da conta atual pelo GOWA, não o banco dele. A partir de 9.4.0, `POST /chat/{jid}/history`
+pede registros anteriores à mensagem mais antiga. Confirma o pedido, não a entrega: reconsultar com
+espera limitada e parar sem avanço. Limite total de duas horas. Sem importação automática na reconexão.
+
+A revisão `0015_history_import` (unida a `0016_intents` em `0017_merge_history`) guarda em `history_import` o dono e a última execução da instalação. A
+reserva transacional por run_id vale entre processos, expira após 180 s sem atualização e não retoma sozinha.
+`db/repositories/history_repo.py` usa `history_account`, `history_jid` e `history_size` nas mensagens importadas.
+Nunca reproduzir webhook ou emitir eventos de mensagens novas. Preservar as datas, não lidas e configuração
+individual. O corte é anterior ao primeiro balão real: em lotes de texto, conferir toda a sequência encerrada
+pelo último ID. Em dúvida, não sobrepor. A reativação automática ignora histórico, mas o contexto futuro da IA não.
+`history_import_done` atualiza a lista e a janela de mensagens sem marcar leitura. A operação continua sem navegador.
+
+`server/history_media.py` compartilha a trava de download com o botão Baixar e reconfere conta e elegibilidade.
+Documentos importados ficam em `statics/{media,operator}/private` com nomes aleatórios. O mount de arquivos
+estáticos nega acesso direto; usar a API de Arquivos com ID opaco, autenticação normal e download com nome seguro.
+O limite da tela Arquivos bloqueia também novos downloads em lote, sem perder texto. Arquivamento só
+é aplicado a conversas novas quando o GOWA informa `archived=true`; se faltar essa informação, a conversa
+pode aparecer na caixa de entrada. Formato sem prévia não impede baixar. Itens `removed` nunca são repostos em lote. O cartão de mídia de saída não
+oferece o botão individual, que só aceita recebidos. Testes offline: `python tests/test_history_import.py`,
+`python tests/test_history_media.py`, `python tests/test_endpoints.py` e `node --test tests/*.test.cjs`.
+
 ## Download automático de mídia e tela Arquivos
 
 O GOWA só tem um liga/desliga geral de auto-download (`--auto-download-media`, sem filtro por tipo nem por

@@ -654,6 +654,39 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   // search is active, the server also recomputes which results match.
   useEffect(() => {
     if (!contactListEvent) return;
+    if (contactListEvent.type === 'history') {
+      fetchContacts(searchRef.current);
+      // Read-only pages: no read receipts, re-selection or jump to the live edge.
+      const phone = selectedRef.current;
+      const req = detailReq.current;
+      const rows = contactDataRef.current?.messages || [];
+      const first = rows.find(m => m._id != null);
+      if (!phone) return;
+      const refresh = async () => {
+        let cursor = first?._id;
+        const current = new Set(rows.map(m => m._id));
+        for (let offset = 0; offset <= rows.length; offset += PAGE_LIMIT) {
+          const args = offset ? { after: cursor } : cursor ? { around: cursor } : {};
+          const res = await getContactMessages(phone, { ...args, limit: offset ? PAGE_LIMIT : PAGE_LIMIT * 2 });
+          if (!res?.ok || req !== detailReq.current || phone !== selectedRef.current) return;
+          const page = res.data;
+          const updated = new Map(hydrateMessages(page.messages).map(m => [m._id, m]));
+          const more = page.has_more_before || (first && page.messages[0]?._id !== first._id);
+          const initial = offset === 0;
+          setContactData(prev => {
+            if (!prev || prev.phone !== phone) return prev;
+            if (!prev.messages.length) return { ...prev, ...page, messages: [...updated.values()] };
+            return { ...prev, messages: prev.messages.map(m => updated.get(m._id) || m),
+              has_more_before: !!(prev.has_more_before || (initial && more)),
+              quoted: withQuoted(prev.quoted, page.quoted) };
+          });
+          cursor = page.messages.at(-1)?._id;
+          if (!page.has_more_after || !cursor || !current.has(cursor)) break;
+        }
+      };
+      refresh().catch(() => {});
+      return;
+    }
     if (contactListEvent.type === 'group_names') {
       if (groupNamesSeen.current === contactListEvent) return;
       groupNamesSeen.current = contactListEvent;

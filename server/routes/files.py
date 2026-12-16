@@ -239,6 +239,8 @@ def register_routes(app, deps):
         # ``None`` = not something the viewer shows (HTML/SVG are never inline, so
         # user-sent active content cannot run in the app's origin).
         shown = await asyncio.to_thread(fm.preview_mime, target)
+        if rel.startswith(fm.PROTECTED_DIR + "/") and target.suffix == fm.NEUTRAL_EXT:
+            shown = None  # imported document whose content proved no known type: download only
         mime = shown or "application/octet-stream"
         inline = not download and shown is not None
         headers = {

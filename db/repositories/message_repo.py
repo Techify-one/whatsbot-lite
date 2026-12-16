@@ -8,7 +8,7 @@ import time
 from sqlalchemy import and_, delete as sa_delete, func, insert as sa_insert, or_, select, update as sa_update
 
 from db.engine import get_engine
-from db.tables import messages
+from db.tables import contacts, messages
 
 
 def add(contact_id: int, role: str, content: str, *,
@@ -17,7 +17,7 @@ def add(contact_id: int, role: str, content: str, *,
         reply_to_msg_id: str | None = None,
         media_state: str | None = None,
         media_name: str | None = None,
-        ts: float | None = None) -> dict:
+        ts: float | None = None, batch_ids: list[str] | None = None) -> dict:
     """Insert a message and return it as a dict.
 
     ``media_state`` is ``"discarded"`` when the file was deliberately not kept
@@ -27,20 +27,30 @@ def add(contact_id: int, role: str, content: str, *,
     """
     ts = ts or time.time()
     with get_engine().begin() as conn:
-        result = conn.execute(sa_insert(messages).values(
-            contact_id=contact_id,
-            role=role,
-            content=content,
-            ts=ts,
-            media_type=media_type,
-            media_path=media_path,
-            status=status,
-            msg_id=msg_id,
-            reply_to_msg_id=reply_to_msg_id,
-            media_state=media_state,
-            media_name=media_name,
-        ))
-        new_id = result.inserted_primary_key[0]
+        values = dict(contact_id=contact_id, role=role, content=content, ts=ts,
+                      media_type=media_type, media_path=media_path, status=status,
+                      msg_id=msg_id, reply_to_msg_id=reply_to_msg_id,
+                      media_state=media_state, media_name=media_name)
+        new_id = None
+        if msg_id and role in ('user', 'assistant'):
+            # If the webhook was delayed until after a backfill, claim its synthetic
+            # row rather than showing a second bubble. Never replace a live row.
+            if conn.dialect.name == 'postgresql':
+                conn.execute(select(contacts.c.id).where(contacts.c.id == contact_id).with_for_update())
+            imported = and_(messages.c.contact_id == contact_id, messages.c.history_account.is_not(None),
+                            messages.c.role == role, messages.c.revoked == 0)
+            if batch_ids and len(batch_ids) > 1:
+                # Only synthetic text fragments now represented by the real combined balloon.
+                conn.execute(sa_delete(messages).where(imported, messages.c.media_type.is_(None),
+                    messages.c.msg_id.in_(batch_ids), messages.c.msg_id != msg_id))
+            new_id = conn.scalar(sa_update(messages).where(imported, messages.c.msg_id == msg_id,
+                messages.c.media_path.is_(None), or_(messages.c.media_state.is_(None), messages.c.media_state != 'removed'))
+                .values(**values, history_account=None, history_jid=None, history_size=None).returning(messages.c.id))
+            if new_id is None:
+                new_id = conn.scalar(select(messages.c.id).where(messages.c.contact_id == contact_id,
+                    messages.c.history_account.is_not(None), messages.c.msg_id == msg_id))
+        if new_id is None:
+            new_id = conn.execute(sa_insert(messages).values(**values)).inserted_primary_key[0]
     return {
         "id": new_id,
         "role": role,
@@ -250,7 +260,7 @@ def get_context(contact_id: int, limit: int) -> list[dict]:
                 & (~messages.c.role.in_(excluded))
                 & ((messages.c.status.is_(None)) | (messages.c.status != "failed"))
             )
-            .order_by(messages.c.ts.desc())
+            .order_by(messages.c.ts.desc(), messages.c.id.desc())
             .limit(limit)
         ).mappings().all()
     return [_row_to_dict(r) for r in reversed(rows)]
@@ -262,7 +272,7 @@ def get_last(contact_id: int) -> dict | None:
         row = conn.execute(
             select(messages)
             .where(messages.c.contact_id == contact_id)
-            .order_by(messages.c.ts.desc())
+            .order_by(messages.c.ts.desc(), messages.c.id.desc())
             .limit(1)
         ).mappings().first()
     return _row_to_dict(row) if row else None
@@ -274,7 +284,7 @@ def get_last_user_message(contact_id: int) -> dict | None:
         row = conn.execute(
             select(messages)
             .where((messages.c.contact_id == contact_id) & (messages.c.role == "user"))
-            .order_by(messages.c.ts.desc())
+            .order_by(messages.c.ts.desc(), messages.c.id.desc())
             .limit(1)
         ).mappings().first()
     return _row_to_dict(row) if row else None
@@ -317,7 +327,7 @@ def update_status(contact_id: int, content: str, new_status: str | None,
                 & (messages.c.content == content)
                 & (messages.c.status == "failed")
             )
-            .order_by(messages.c.ts.desc())
+            .order_by(messages.c.ts.desc(), messages.c.id.desc())
             .limit(1)
         ).scalar_one_or_none()
         if target_id is None:
@@ -511,6 +521,10 @@ def _row_to_dict(row) -> dict:
         "status": row["status"],
         "msg_id": row["msg_id"],
     }
+    if row.get("history_account"):
+        d["imported_history"] = True
+    if row.get("media_name"):
+        d["media_name"] = row["media_name"]
     if row["media_type"]:
         d["media_type"] = row["media_type"]
     if row["media_path"]:
@@ -667,7 +681,9 @@ def get_media_target(contact_id: int, msg_id: str) -> dict | None:
     with get_engine().connect() as conn:
         row = conn.execute(
             select(messages.c.id, messages.c.media_type, messages.c.media_path,
-                   messages.c.media_state, messages.c.role)
+                   messages.c.media_state, messages.c.role, messages.c.msg_id, messages.c.revoked,
+                   messages.c.media_name, messages.c.history_account, messages.c.history_jid,
+                   messages.c.contact_id, messages.c.history_size)
             .where((messages.c.contact_id == contact_id) & (messages.c.msg_id == msg_id))
             .limit(1)
         ).mappings().first()
