@@ -95,6 +95,14 @@ function SettingsBar({ phone, state, onChanged }) {
   }
   async function setContact(v) {
     setBusy(true);
+    if (!state.contact_exists) {
+      // No contact yet: the session call creates it with the chosen AI state
+      // (the number is already a sandbox number, so no takeover prompt).
+      const res = await sandboxSession(phone, true, v);
+      setBusy(false);
+      if (res && res.ok) onChanged({ ai_enabled: v, contact_exists: true, contact_id: res.data.contact_id || null });
+      return;
+    }
     const res = await toggleContactAI(phone, v);
     setBusy(false);
     if (res && res.ok) onChanged({ ai_enabled: !!res.data.ai_enabled });
@@ -114,7 +122,7 @@ function SettingsBar({ phone, state, onChanged }) {
         ${state.auto_reply ? html`<span class="text-wa-secondary">(ligada para todos no painel)</span>` : null}
       </label>
       <label class="inline-flex items-center gap-[6px] cursor-pointer select-none" title="O mesmo botão de IA da conversa no painel. Vale só para este número.">
-        <input type="checkbox" class="accent-wa-teal" disabled=${busy || !state.contact_exists} checked=${!!state.ai_enabled}
+        <input type="checkbox" class="accent-wa-teal" disabled=${busy} checked=${!!state.ai_enabled}
           onChange=${(e) => setContact(e.target.checked)} />
         IA desta conversa ligada
       </label>
@@ -134,7 +142,7 @@ function SettingsBar({ phone, state, onChanged }) {
 // here as `sandbox_event`. Private notes, transcriptions and tool calls are
 // never sent to the customer, so they never show up here.
 
-export function Sandbox() {
+export function Sandbox({ onBack }) {
   const [phoneInput, setPhoneInput] = useState(() => localStorage.getItem(STORAGE_KEY) || SANDBOX_DEFAULT_PHONE);
   const [customerName, setCustomerName] = useState(() => localStorage.getItem(NAME_KEY) || 'Cliente Teste');
   const [phone, setPhone] = useState('');
@@ -143,6 +151,8 @@ export function Sandbox() {
   const [info, setInfo] = useState({ auto_reply: false, sandbox_auto_reply: false, ai_enabled: true, contact_exists: false, bot_name: '' });
   const [error, setError] = useState('');
   const [confirmTakeover, setConfirmTakeover] = useState(null);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [startAi, setStartAi] = useState(true);
   const [showLogs, setShowLogs] = useState(false);
   const [showSettings, setShowSettings] = useState(true);
   const [input, setInput] = useState('');
@@ -175,10 +185,12 @@ export function Sandbox() {
     });
   }, []);
 
-  async function connect(p, force = false) {
+  // aiEnabled is sent only when the person clicks "Usar este número"; reconnecting
+  // on page load must not overwrite the AI switch of an existing conversation.
+  async function connect(p, force = false, aiEnabled = undefined) {
     const digits = (p || '').replace(/\D/g, '');
     setError('');
-    const res = await sandboxSession(digits, force);
+    const res = await sandboxSession(digits, force, aiEnabled);
     if (!res.ok) {
       if (res.error_code === 'real_conversation') setConfirmTakeover(digits);
       else setError(res.error || 'Não foi possível iniciar o Sandbox.');
@@ -347,9 +359,16 @@ export function Sandbox() {
     await sandboxWebhook('message.revoked', buildRevokePayload(phone, m.msg_id)).catch(() => {});
   }
 
-  async function handleClear() {
-    if (!phone || !confirm('Apagar todo o histórico desta conversa de teste?')) return;
-    await sandboxClear(phone);
+  // mode: 'screen' = só a tela do Sandbox; 'history' = Sandbox + histórico no WhatsBot;
+  // 'contact' = tudo e apaga o contato (recriado do zero na próxima mensagem).
+  async function handleClear(mode) {
+    setClearOpen(false);
+    if (!phone) return;
+    if (mode !== 'screen') {
+      const res = await sandboxClear(phone, mode === 'contact');
+      if (!res.ok) { setError(res.error || 'Não foi possível limpar a conversa.'); return; }
+      setInfo(cur => ({ ...cur, ...(mode === 'contact' ? { contact_exists: false, contact_id: null } : {}) }));
+    }
     setThread([]);
   }
 
@@ -432,14 +451,23 @@ export function Sandbox() {
   return html`
     <div class="flex flex-col h-full">
       <div class="flex flex-wrap items-center gap-[10px] px-[14px] py-[8px] bg-wa-panel border-b border-wa-border shrink-0">
+        ${onBack ? html`<button onClick=${onBack} title="Voltar para o início" aria-label="Voltar para o início"
+          class="w-[32px] h-[32px] flex items-center justify-center rounded-full hover:bg-wa-hover transition-colors shrink-0 text-wa-secondary">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 4l1.4 1.4L7.8 11H20v2H7.8l5.6 5.6L12 20l-8-8 8-8z"/></svg>
+        </button>` : null}
         <span class="text-[13px] font-semibold text-wa-text uppercase tracking-wide shrink-0">Sandbox</span>
-        <form class="flex items-center gap-[8px]" onSubmit=${(e) => { e.preventDefault(); connect(phoneInput); }}>
+        <form class="flex items-center gap-[8px]" onSubmit=${(e) => { e.preventDefault(); connect(phoneInput, false, startAi); }}>
           <label class="text-[12px] text-wa-secondary">Número do cliente</label>
           <input type="text" value=${phoneInput} onInput=${(e) => setPhoneInput(e.target.value)} placeholder=${SANDBOX_DEFAULT_PHONE}
             class="wa-field border border-wa-border rounded px-[8px] py-[4px] text-[13px] w-[150px] focus:border-wa-teal focus:outline-none" />
           <label class="text-[12px] text-wa-secondary">Nome</label>
           <input type="text" value=${customerName} onInput=${(e) => { setCustomerName(e.target.value); localStorage.setItem(NAME_KEY, e.target.value); }}
             class="wa-field border border-wa-border rounded px-[8px] py-[4px] text-[13px] w-[130px] focus:border-wa-teal focus:outline-none" />
+          <label class="inline-flex items-center gap-[5px] text-[12px] text-wa-secondary cursor-pointer select-none"
+            title="Define se a IA responde esta conversa. Vale quando você clica em Usar este número; depois dá para mudar em Configurações.">
+            <input type="checkbox" class="accent-wa-teal" checked=${startAi} onChange=${(e) => setStartAi(e.target.checked)} />
+            IA da conversa ligada
+          </label>
           <button type="submit" class="text-[12px] text-white bg-wa-teal rounded px-[10px] py-[5px] hover:opacity-90">Usar este número</button>
         </form>
         <div class="flex-1"></div>
@@ -448,7 +476,7 @@ export function Sandbox() {
         ${phone ? html`
           ${info.contact_id ? html`<a href=${`/contacts/${info.contact_id}`} target="_blank" rel="noopener"
             class="text-[12px] text-wa-secondary hover:text-wa-text border border-wa-border rounded px-[10px] py-[4px]">Abrir no painel</a>` : null}
-          <button onClick=${handleClear} class="text-[12px] text-wa-secondary hover:text-red-500 border border-wa-border rounded px-[10px] py-[4px]">Limpar conversa</button>
+          <button onClick=${() => setClearOpen(true)} class="text-[12px] text-wa-secondary hover:text-red-500 border border-wa-border rounded px-[10px] py-[4px]">Limpar conversa</button>
           <button onClick=${handleRelease} class="text-[12px] text-wa-secondary hover:text-red-500 border border-wa-border rounded px-[10px] py-[4px]">Parar de simular</button>
         ` : null}
       </div>
@@ -524,6 +552,30 @@ export function Sandbox() {
           </div>
         </div>` : null}
 
+      ${clearOpen ? html`
+        <div class="fixed inset-0 z-[130] bg-black/40 flex items-center justify-center" onClick=${() => setClearOpen(false)}>
+          <div class="bg-wa-panel rounded-lg shadow-xl w-[440px] max-w-[92vw] p-[22px] text-wa-text" onClick=${(e) => e.stopPropagation()}>
+            <div class="text-[15px] font-semibold mb-3">Limpar conversa</div>
+            <div class="flex flex-col gap-2">
+              <button onClick=${() => handleClear('screen')} class="text-left border border-wa-border rounded-lg px-4 py-3 hover:bg-wa-hover">
+                <div class="text-[14px] font-medium">Limpar somente no Sandbox</div>
+                <div class="text-[12.5px] text-wa-secondary">Esvazia só a tela de teste. O histórico continua no WhatsBot.</div>
+              </button>
+              <button onClick=${() => handleClear('history')} class="text-left border border-wa-border rounded-lg px-4 py-3 hover:bg-wa-hover">
+                <div class="text-[14px] font-medium">Limpar no Sandbox e no WhatsBot</div>
+                <div class="text-[12.5px] text-wa-secondary">Apaga as mensagens aqui e no WhatsBot. O contato é mantido.</div>
+              </button>
+              <button onClick=${() => handleClear('contact')} class="text-left border border-red-300 rounded-lg px-4 py-3 hover:bg-wa-hover">
+                <div class="text-[14px] font-medium text-red-500">Limpar nos dois e apagar o contato</div>
+                <div class="text-[12.5px] text-wa-secondary">Apaga tudo de uma vez. O contato nasce do zero na próxima mensagem.</div>
+              </button>
+            </div>
+            <div class="flex justify-end mt-3">
+              <button onClick=${() => setClearOpen(false)} class="px-4 py-2 rounded-full text-wa-teal text-[14px] hover:bg-wa-teal/10">Cancelar</button>
+            </div>
+          </div>
+        </div>` : null}
+
       ${confirmTakeover ? html`
         <div class="fixed inset-0 z-[130] bg-black/40 flex items-center justify-center" onClick=${() => setConfirmTakeover(null)}>
           <div class="bg-wa-panel rounded-lg shadow-xl w-[420px] max-w-[92vw] p-[22px] text-wa-text" onClick=${(e) => e.stopPropagation()}>
@@ -531,7 +583,7 @@ export function Sandbox() {
             <p class="text-[13.5px] text-wa-secondary mb-4">Se você continuar, tudo o que for enviado para +${confirmTakeover} (pela IA ou pelo painel) vai para o Sandbox e não para o WhatsApp, até você clicar em "Parar de simular".</p>
             <div class="flex justify-end gap-2">
               <button onClick=${() => setConfirmTakeover(null)} class="px-4 py-2 rounded-full text-wa-teal text-[14px] hover:bg-wa-teal/10">Cancelar</button>
-              <button onClick=${() => connect(confirmTakeover, true)} class="px-4 py-2 rounded-full bg-wa-teal text-white text-[14px] hover:opacity-90">Simular mesmo assim</button>
+              <button onClick=${() => connect(confirmTakeover, true, startAi)} class="px-4 py-2 rounded-full bg-wa-teal text-white text-[14px] hover:opacity-90">Simular mesmo assim</button>
             </div>
           </div>
         </div>` : null}

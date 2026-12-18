@@ -6,25 +6,18 @@ sends opaque ids returned by the listing, never a path.
 
 import asyncio
 import logging
-import os
 
 from fastapi.responses import FileResponse
 
+from config.settings import files_limit_env_locked
 from db.repositories import contact_repo, message_repo
 from db.textmatch import fold, match_snippet
 from server import file_manager as fm
+from server import media_policy
 from server.avatars import avatar_version
 from server.helpers import _err, _ok
 
 logger = logging.getLogger(__name__)
-
-
-def _limit_bytes(settings) -> int:
-    try:
-        gb = float(settings.get("disk_limit_gb", 0.0) or 0.0)
-    except (TypeError, ValueError):
-        gb = 0.0
-    return int(gb * 1024 ** 3) if gb > 0 else 0
 
 
 def _sender_name(media_name, media_type, content: str) -> str:
@@ -164,10 +157,12 @@ def register_routes(app, deps):
         if refresh:
             await asyncio.to_thread(manager.invalidate)
         usage = await asyncio.to_thread(manager.usage)
-        limit = _limit_bytes(settings)
+        limit = media_policy.disk_limit_bytes(settings)
         usage["limit_bytes"] = limit
-        usage["limit_locked"] = bool(os.environ.get("WHATSBOT_DISK_LIMIT_GB", "").strip())
+        usage["limit_locked"] = files_limit_env_locked()
         usage["percent"] = round(usage["total_bytes"] * 100 / limit, 1) if limit else None
+        # From 90% of the limit until it is reached: drives the "almost full" popup (same "Espaço usado" number).
+        usage["limit_warning"] = media_policy.limit_warning(usage["total_bytes"], limit)
         return _ok(usage)
 
     @app.get("/api/files/conversations")
@@ -244,6 +239,8 @@ def register_routes(app, deps):
         # ``None`` = not something the viewer shows (HTML/SVG are never inline, so
         # user-sent active content cannot run in the app's origin).
         shown = await asyncio.to_thread(fm.preview_mime, target)
+        if rel.startswith(fm.PROTECTED_DIR + "/") and target.suffix == fm.NEUTRAL_EXT:
+            shown = None  # imported document whose content proved no known type: download only
         mime = shown or "application/octet-stream"
         inline = not download and shown is not None
         headers = {

@@ -34,7 +34,7 @@ test('table uses original NetOps layout, stripes, action column and column menu'
 });
 test('new components only import vendored or existing relative modules',()=>{
  const importMap=JSON.parse(source('web/index.html').match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
- for(const path of ['web/static/js/components/DataTable.js','web/static/js/components/IntentSettings.js','web/static/js/components/IntentEditor.js','web/static/js/utils/tableLayout.js']){
+ for(const path of ['web/static/js/components/DataTable.js','web/static/js/components/IntentSettings.js','web/static/js/components/IntentEditor.js','web/static/js/components/IntentAttachments.js','web/static/js/components/MentionTextarea.js','web/static/js/utils/tableLayout.js']){
   for(const [,specifier] of source(path).matchAll(/from\s+['"]([^'"]+)['"]/g)){
    if(specifier.startsWith('.'))assert.ok(existsSync(resolve(dirname(resolve(root,path)),specifier)),specifier);
    else assert.ok(importMap[specifier],specifier+' must be vendored');
@@ -80,4 +80,24 @@ test('editor excludes programmer-only and uncertain-classification settings',()=
  const screen=source('web/static/js/components/IntentEditor.js');
  assert.doesNotMatch(screen,/Classificação incerta|Capacidades necessárias|Parâmetros fixos|setParameters|JSON\.parse/);
  assert.match(screen,/não faz nada e não solicita aprovação/);
+});
+
+test('editor offers named attachments that are cited in the instructions',()=>{
+ const editor=source('web/static/js/components/IntentEditor.js');const block=source('web/static/js/components/IntentAttachments.js');const css=source('web/static/css/custom.css');
+ assert.match(editor,/<\$\{IntentAttachments\} items=\$\{draft\.attachments/);
+ assert.match(block,/Arquivos para enviar/);assert.match(block,/Citar com @/);assert.match(block,/type="file" multiple/);
+ assert.match(block,/'\/api\/intents\/files'/);assert.match(block,/authHeaders\(\)/);
+ assert.match(block,/class="wa-field ie-input"/);assert.doesNotMatch(block,/bg-white|text-gray-/);
+ assert.match(css,/\.ia-item \{/);
+});
+
+test('instructions use the @ mention field with a keyboard-driven list',()=>{
+ const editor=source('web/static/js/components/IntentEditor.js');const field=source('web/static/js/components/MentionTextarea.js');const css=source('web/static/css/custom.css');
+ assert.equal((editor.match(/<\$\{MentionTextarea\}/g)||[]).length,2);
+ assert.match(editor,/Digite @ para citar um arquivo anexado/);assert.match(editor,/renameMentions/);
+ assert.match(editor,/e\.key==='Escape' && !e\.defaultPrevented/);
+ for(const key of ['ArrowDown','ArrowUp','Enter','Tab','Escape'])assert.ok(field.includes("'"+key+"'"),key);
+ assert.match(field,/role="listbox"/);assert.match(field,/role="option"/);assert.match(field,/aria-activedescendant/);
+ assert.match(field,/onMouseDown=\$\{e => \{ e\.preventDefault\(\)/);
+ assert.match(css,/\.mt-popup \{/);assert.match(css,/\.mt-mark \{/);assert.doesNotMatch(field,/bg-white|text-gray-/);
 });

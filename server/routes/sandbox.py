@@ -78,6 +78,13 @@ def register_routes(app, deps):
                     status=409, error_code="real_conversation",
                 )
         await asyncio.to_thread(router.register, phone)
+        ai_enabled = body.get("ai_enabled")
+        if isinstance(ai_enabled, bool):
+            # Chosen on the start form: creates the contact (if new) with the
+            # per-conversation AI switch already set.
+            def _apply_ai() -> None:
+                agent_handler._get_contact(phone).set_ai_enabled(ai_enabled)
+            await asyncio.to_thread(_apply_ai)
         row = await asyncio.to_thread(contact_repo.get_by_phone, phone)
         return _ok({
             "phone": phone,
@@ -223,5 +230,18 @@ def register_routes(app, deps):
         router = _router()
         if router is not None and not await asyncio.to_thread(router.is_sandbox, phone):
             return _err("Só é possível limpar conversas de teste do Sandbox.", status=400)
+        if body.get("delete_contact") is True:
+            def _delete() -> bool:
+                row = contact_repo.get_by_phone(phone)
+                if row is None:
+                    return False
+                contact_repo.delete(row["id"])
+                agent_handler._contacts.pop(phone, None)
+                return True
+            deleted = await asyncio.to_thread(_delete)
+            if deleted:
+                logger.info("[Sandbox] Deleted sandbox contact %s", phone)
+                await deps.ws_manager.broadcast("contact_deleted", {"phone": phone})
+            return _ok({"message": "Contato apagado.", "contact_deleted": deleted})
         await asyncio.to_thread(agent_handler.clear_conversation, phone)
         return _ok({"message": "Conversa limpa."})

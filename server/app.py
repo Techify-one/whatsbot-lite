@@ -16,8 +16,9 @@ from server.auth import auth_required, verify_token
 from server.helpers import _get_web_dir
 from server.pwa import register_pwa_routes
 from server.state import MemoryLogHandler, ConnectionManager, AppState
-from server.background import start_gowa_task, status_poll_loop, qr_poll_loop, avatar_fetch_task, gowa_update_check_loop, ai_reactivation_loop, portability_jobs_loop
+from server.background import start_gowa_task, status_poll_loop, qr_poll_loop, avatar_fetch_task, group_names_loop, gowa_update_check_loop, ai_reactivation_loop, portability_jobs_loop
 from server.routes import intents as intents_routes, files as files_routes, logs, sandbox, config, whatsapp, websocket, usage, contacts, webhook, auth, tags, executions, update, setup as setup_routes, plugins as plugins_routes, tools as tools_routes, admin as admin_routes, ai_engine as ai_engine_routes, gowa_update as gowa_update_routes, chat as chat_routes, portability as portability_routes
+from server.routes import history_import
 from db.repositories import tool_override_repo
 from agent import group_mentions, agent_factory
 from agent import ai_tool_installer
@@ -210,6 +211,7 @@ def create_app(
             asyncio.create_task(status_poll_loop(deps)),
             asyncio.create_task(qr_poll_loop(deps)),
             asyncio.create_task(avatar_fetch_task(deps)),
+            asyncio.create_task(group_names_loop(deps)),
             asyncio.create_task(gowa_update_check_loop(deps)),
             asyncio.create_task(ai_reactivation_loop(deps)),
             asyncio.create_task(portability_jobs_loop(deps)),
@@ -218,6 +220,9 @@ def create_app(
         # Shutdown
         emit_event("app.shutdown", {"ts": _time.time()})
         state.stop_event.set()
+        if app.state.history_task and not app.state.history_task.done():
+            app.state.history_run.stop.set()
+            await asyncio.gather(app.state.history_task, return_exceptions=True)
         for task in tasks:
             task.cancel()
         try:
@@ -248,7 +253,9 @@ def create_app(
         app.mount("/static", NoCacheStaticFiles(directory=str(static_dir)), name="static")
 
     # Mount statics/ for GOWA media files (auto-downloaded images, audio, etc.)
-    app.mount("/statics", StaticFiles(directory=str(statics_dir)), name="statics")
+    # ...except statics/*/private/: imported documents only go out through /api/files.
+    from server.history_media import ProtectedStaticFiles
+    app.mount("/statics", ProtectedStaticFiles(directory=str(statics_dir)), name="statics")
 
     # ── Auth middleware ────────────────────────────────────────────────
 
@@ -333,6 +340,8 @@ def create_app(
     @app.get("/executions")
     @app.get("/plugins")
     @app.get("/intents")
+    @app.get("/intents/padrao")
+    @app.get("/intents/padrao/{intent_id}/edit")
     @app.get("/tools")
     @app.get("/arquivos")
     @app.get("/chat")
@@ -375,6 +384,7 @@ def create_app(
     sandbox.register_routes(app, deps)
     config.register_routes(app, deps)
     whatsapp.register_routes(app, deps)
+    history_import.register_routes(app, deps)
     setup_routes.register_routes(app, deps)
     websocket.register_routes(app, deps)
     usage.register_routes(app, deps)

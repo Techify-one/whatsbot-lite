@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { sendMessage, retrySend, sendImage, sendAudio, sendDocument, sendPresence, sendPrivateMessage, getGroupMembers, deleteMessage, reactToMessage, generateImprovement } from '../../services/api.js';
+import { sendMessage, retrySend, sendImage, sendAudio, sendDocument, sendPresence, sendPrivateMessage, getGroupMembers, deleteMessage, reactToMessage, generateImprovement, authHeaders } from '../../services/api.js';
 import { SendIcon, BackArrowIcon, DefaultAvatar, GroupAvatar, EmojiIcon, AttachIcon, MicIcon, SingleCheckIcon, DoubleCheckIcon, ClockIcon, FailedIcon, RetryIcon, StopIcon } from './icons.js';
 import { formatBubbleTime, isSameDay, formatDateSeparator, avatarUrl } from './utils.js';
 import { formatWhatsApp } from '../../utils/formatWhatsApp.js';
@@ -11,6 +11,7 @@ import { SearchIcon } from './icons.js';
 import { SharedContactCard, SharedLocationCard } from './SharedMessageCard.js';
 import { sharedContactsOf } from '../../services/sharedMessages.js';
 import { MediaPlaceholder } from './MediaPlaceholder.js';
+import { isProtectedMedia, downloadProtected } from './historyMedia.js';
 import { MessageContextMenu, CopyIcon, TrashIcon, ReplyIcon, ImproveIcon, copyToClipboard } from './MessageContextMenu.js';
 import { EmojiPicker } from './EmojiPicker.js';
 import { Slot } from '../../plugins/slots.js';
@@ -1285,7 +1286,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
               // line is inline text. After a block (audio row, media, card) it fell to a
               // line of its own, which looked like empty space under the message. These
               // flags pick the cases where the time is rendered INSIDE the last element.
-              const isMediaPlaceholder = !m.revoked && !!(m.media_state && !m.media_path
+              const isMediaPlaceholder = !m.revoked && !!(!m.media_path
                 && ['image', 'sticker', 'video', 'audio', 'document'].includes(m.media_type));
               const hasCaption = !!mediaCaptionOf(displayContent);
               const timeInAudio = !m.revoked && !isMediaPlaceholder && m.media_type === 'audio' && !hasCaption;
@@ -1416,13 +1417,26 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                         const docName = documentName(m);
                         const docCaption = mediaCaptionOf(mm ? mm[2] : dc);
                         return html`
-                          <a
-                            href=${docUrl}
-                            download=${docName}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="inline-flex items-center gap-1 text-wa-teal text-[13px] underline break-all"
-                          >📄 ${docName}</a>
+                          ${isProtectedMedia(m.media_path) ? html`
+                            <button
+                              type="button"
+                              onClick=${(e) => {
+                                e.stopPropagation();
+                                downloadProtected(m.media_path, docName, authHeaders())
+                                  .catch(() => alert('Não foi possível baixar o documento agora.'));
+                              }}
+                              class="inline-flex items-center gap-1 text-left text-wa-teal text-[13px] underline break-all"
+                              title="Baixar documento"
+                            >📄 ${docName}</button>
+                          ` : html`
+                            <a
+                              href=${docUrl}
+                              download=${docName}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="inline-flex items-center gap-1 text-wa-teal text-[13px] underline break-all"
+                            >📄 ${docName}</a>
+                          `}
                           ${docCaption
                             ? html`<span class="block mt-1" dangerouslySetInnerHTML=${{ __html: fmt(docCaption)}}></span>`
                             : null}

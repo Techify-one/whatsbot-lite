@@ -7,28 +7,22 @@ from pathlib import Path
 
 from fastapi import File, Form, Request, Response, UploadFile
 from fastapi.responses import FileResponse
-from gowa.client import GOWASendError, extract_msg_id
+from gowa.client import GOWASendError, can_send_with_group_info, extract_msg_id
 
 from db.repositories import contact_repo, message_repo, config_repo
 from agent import group_mentions
-from server import file_manager, media_policy
+from server import file_manager, group_names, history_media, media_policy
 from server.avatars import avatar_version, refresh_and_broadcast
 from server.helpers import _ok, _err, parse_split_reply
 from plugins.events import emit as emit_event, apply_filter, emit_with_filter
 
 logger = logging.getLogger(__name__)
 
-# Group send permission is looked up in GOWA when a group is opened. It rarely
-# changes (the webhook also refreshes it on every group message), so a short
-# cache keeps re-opening a group from paying the round trip each time.
-_CAN_SEND_TTL = 60.0
-_CAN_SEND_TIMEOUT = 4.0
-_CAN_SEND_BACKOFF = 15.0
-_can_send_cache: dict[str, tuple[float, bool]] = {}
-# When a lookup fails or times out its worker thread keeps running until GOWA's
-# own HTTP timeout. Without a pause, every re-open of a group would start
-# another blocked thread, so failures are remembered briefly.
-_can_send_failed_at: dict[str, float] = {}
+# Opening a group refreshes its name and send permission with one GOWA call.
+# Briefly cache the check, so reopening does not always pay for a round trip.
+_GROUP_METADATA_TTL = 15.0
+_GROUP_METADATA_TIMEOUT = group_names.GROUP_LOOKUP_TIMEOUT
+_GROUP_METADATA_BACKOFF = 15.0
 
 # History paging: the newest page is what opening a conversation needs; older
 # and newer pages stream in on demand (scroll, jump to a search hit or quote).
@@ -60,7 +54,8 @@ def register_routes(app, deps):
     settings = deps.settings
     statics_senditems_dir = deps.statics_senditems_dir
     statics_media_dir = deps.statics_media_dir
-    _download_lock = asyncio.Lock()  # serialises the Baixar button, see download_message_media
+    group_metadata_cache: dict[tuple[str, str], tuple[float, bool | None]] = {}
+    group_metadata_failed_at: dict[str, float] = {}
 
     def _is_sandbox_number(phone: str) -> bool:
         """True for a number simulated by the Sandbox screen (see gowa/sandbox.py)."""
@@ -205,28 +200,27 @@ def register_routes(app, deps):
         contact = await asyncio.to_thread(contact_repo.get_by_phone, canonical)
         return _ok({"exists": contact is not None, "contact": contact})
 
-    async def _group_can_send(phone: str) -> bool | None:
-        """Whether the bot may send in group ``phone`` (None when unknown).
-
-        Cached briefly and bounded by a timeout: a slow GOWA must never hold
-        the conversation hostage, the stored value is used instead."""
-        cached = _can_send_cache.get(phone)
-        if cached and (time.time() - cached[0]) < _CAN_SEND_TTL:
+    async def _refresh_group(phone: str) -> bool | None:
+        """Refresh the subject and return send permission (None when unknown)."""
+        bot_phone = state.bot_phone
+        cached = group_metadata_cache.get((phone, bot_phone))
+        if cached and time.monotonic() - cached[0] < _GROUP_METADATA_TTL:
             return cached[1]
-        if (time.time() - _can_send_failed_at.get(phone, 0.0)) < _CAN_SEND_BACKOFF:
+        failed_at = group_metadata_failed_at.get(phone)
+        if failed_at is not None and time.monotonic() - failed_at < _GROUP_METADATA_BACKOFF:
             return None
         try:
-            can_send = await asyncio.wait_for(
-                asyncio.to_thread(gowa_client.can_bot_send_in_group, phone, state.bot_phone),
-                timeout=_CAN_SEND_TIMEOUT)
-        except Exception as e:
-            _can_send_failed_at[phone] = time.time()
-            logger.warning("[Contact] Failed to check group send permission (%s): %s",
-                           type(e).__name__, e)
-            return None
-        _can_send_failed_at.pop(phone, None)
-        _can_send_cache[phone] = (time.time(), bool(can_send))
-        return bool(can_send)
+            info = await group_names.refresh_one(deps, phone, timeout=_GROUP_METADATA_TIMEOUT)
+            if info is not None:
+                can_send = can_send_with_group_info(info, bot_phone) if bot_phone else None
+                group_metadata_failed_at.pop(phone, None)
+                group_metadata_cache[(phone, bot_phone)] = (time.monotonic(), can_send)
+                return can_send
+        except Exception as exc:
+            logger.debug("[Contact] Failed to refresh group metadata: %s", exc)
+        # A timed-out worker can still run until GOWA's own HTTP timeout.
+        group_metadata_failed_at[phone] = time.monotonic()
+        return None
 
     def _page_payload(contact_id: int, page: dict) -> dict:
         """Client-facing shape of one history page (+ quoted originals)."""
@@ -248,10 +242,9 @@ def register_routes(app, deps):
         client can fetch the rest from ``/messages``."""
         if limit is not None:
             limit = max(1, min(int(limit), MAX_PAGE_LIMIT))
-        # Start the group permission lookup right away so it overlaps the DB work.
-        send_task = None
-        if state.bot_phone and "@g.us" in phone:
-            send_task = asyncio.create_task(_group_can_send(phone))
+        # Start the group metadata lookup early so it overlaps the DB work.
+        group_task = (asyncio.create_task(_refresh_group(phone))
+                      if group_names.is_group_jid(phone) else None)
 
         def _load():
             data = contact_repo.get_full_contact(phone)
@@ -291,30 +284,34 @@ def register_routes(app, deps):
         try:
             data, msg_ids = await asyncio.to_thread(_load)
         except BaseException:
-            if send_task is not None:
-                send_task.cancel()
+            if group_task is not None:
+                group_task.cancel()
             raise
         if data is None:
-            if send_task is not None:
-                send_task.cancel()
+            if group_task is not None:
+                group_task.cancel()
             return _err("Contato não encontrado.", status=404)
         if msg_ids:
             asyncio.create_task(_send_read_receipts(phone, msg_ids))
-        # Check group send permissions (fresh check on every contact load)
-        if data.get("is_group") and state.bot_phone:
-            can_send = await (send_task if send_task is not None else _group_can_send(phone))
-            if can_send is not None:
+        if group_task is not None:
+            can_send = await group_task
+            # The history was loaded in parallel. Read the persisted subject
+            # again instead of returning a snapshot that predates the refresh.
+            latest = await asyncio.to_thread(contact_repo.get_by_phone, phone)
+            if latest and latest["id"] == data["id"]:
+                data["is_group"] = latest["is_group"]
+                data["group_name"] = latest["group_name"]
+            if data["is_group"] and can_send is not None:
                 try:
                     if data.get("can_send", True) != can_send:
                         await asyncio.to_thread(
                             contact_repo.update, data["id"], can_send=1 if can_send else 0)
                         data["can_send"] = can_send
-                        if phone in agent_handler._contacts:
-                            agent_handler._contacts[phone].can_send = can_send
+                        cached = agent_handler._contacts.get(phone)
+                        if cached is not None:
+                            cached.can_send = can_send
                 except Exception as e:
                     logger.warning("[Contact] Failed to store group send permission: %s", e)
-        elif send_task is not None:
-            send_task.cancel()
         # Opening a conversation triggers a best-effort avatar refresh in the
         # background; if the photo changed, an `avatar_updated` WS event updates
         # it live. Include the current version for immediate cache-busting.
@@ -596,41 +593,75 @@ def register_routes(app, deps):
             return _err("Mensagem não encontrada.", status=404)
         if target.get("role") != "user":
             return _err("Só dá para baixar arquivos recebidos.", status=400)
+        if target.get("revoked"):
+            return _err("Essa mensagem foi apagada.", status=400)
         if target.get("media_path"):
             existing = media_policy.is_discardable_path(
                 target["media_path"], statics_media_dir, settings.data_dir)
             if existing is not None:
                 return _ok({"media_path": target["media_path"], "already": True})
 
-        # One at a time: GOWA creates <phone>/<date>/ before it downloads and
-        # writes the file seconds later, and settle_download prunes empty
-        # folders. Overlapping clicks could otherwise remove a folder that a
-        # sibling download is about to write into.
-        async with _download_lock:
+        # Space limit chosen in "Arquivos": a full disk blocks the download the
+        # same way the settings matrix does for new messages. Measured on the
+        # disk right now (no cache): the person may have just freed space and
+        # must not be told "full" because of a stale number.
+        limit = media_policy.disk_limit_bytes(settings)
+        if limit:
             try:
-                info = await asyncio.to_thread(gowa_client.download_media, msg_id, phone)
+                used = await asyncio.to_thread(deps.file_manager.used_bytes, 0)
+            except Exception as e:  # a failed measurement must not block the download
+                logger.warning("[DownloadMedia] could not measure the space used: %s", e)
+                used = 0
+            if media_policy.storage_full(used, limit):
+                logger.info("[DownloadMedia] blocked: space limit reached")
+                return _err(media_policy.STORAGE_FULL_MESSAGE, status=409,
+                            error_code=media_policy.STORAGE_FULL_CODE)
+
+        # Imported history: fetch from the chat it came from, and only while the
+        # same WhatsApp account is connected. Its documents stay private.
+        imported = bool(target.get("history_account"))
+        chat = phone
+        if imported:
+            try:
+                chat = history_media.chat_arg(target.get("history_jid") or "")
+            except history_media.RecoverError:
+                return _err("Não dá para baixar este arquivo por aqui.", status=400)
+            live = await asyncio.to_thread(gowa_client.history_account)
+            if live != target["history_account"]:
+                return _err("Este arquivo veio de outra conta do WhatsApp ou o WhatsApp está "
+                            "desconectado. Conecte a mesma conta e tente de novo.", status=409)
+
+        # One at a time (the history import shares this lock): GOWA creates
+        # <phone>/<date>/ before it downloads and writes the file seconds later,
+        # and the move prunes empty folders. Overlapping downloads could remove a
+        # folder that a sibling is about to write into.
+        async with history_media.download_lock(deps):
+            # The importer or another click may have fetched it while we waited.
+            fresh = await asyncio.to_thread(message_repo.get_media_target, contact_row["id"], msg_id)
+            if not fresh or fresh['id'] != target['id'] or fresh.get('revoked'):
+                return _err("A mensagem mudou durante o download.", status=409)
+            if fresh.get("media_path") and fresh["media_path"] != target.get("media_path"):
+                return _ok({"media_path": fresh["media_path"], "already": True})
+            try:
+                resolved = await history_media.fetch_into_place(
+                    deps, msg_id=msg_id, chat=chat, media_type=target.get("media_type"),
+                    private=imported and target.get("media_type") == "document", strict=imported)
             except GOWASendError as e:
                 if e.error_type == "expired":
                     return _err("Esse arquivo não está mais disponível no WhatsApp.", status=410)
                 if e.error_type == "network":
                     return _err("O WhatsApp não está acessível agora. Tente de novo em instantes.", status=502)
-                logger.warning("[DownloadMedia] %s msg %s: %s", phone, msg_id, e)
+                logger.warning("[DownloadMedia] GOWA refused a download (%s)", e.error_type)
                 return _err("Não foi possível baixar o arquivo. Tente de novo mais tarde.", status=502)
-
-            # GOWA answers with a path relative to its own working directory (the
-            # project root). Accept it only if it lands inside statics/media.
-            resolved = media_policy.is_discardable_path(
-                info["file_path"], statics_media_dir, settings.data_dir)
-            if resolved is None:
-                logger.warning("[DownloadMedia] GOWA returned a path outside statics/media")
+            except (history_media.RecoverError, OSError) as e:
+                logger.warning("[DownloadMedia] download not stored: %s", getattr(e, "reason", type(e).__name__))
                 return _err("Não foi possível baixar o arquivo. Tente de novo mais tarde.", status=502)
-            # GOWA files an on-demand download under <phone>/<date>/ with no
-            # extension; bring it to the media root like every auto-downloaded file.
-            resolved = await asyncio.to_thread(
-                media_policy.settle_download, resolved, statics_media_dir)
-        rel = "statics/media/" + resolved.relative_to(statics_media_dir.resolve()).as_posix()
-
-        await asyncio.to_thread(message_repo.set_media, target["id"], rel, None)
+            if imported and await asyncio.to_thread(gowa_client.history_account) != target["history_account"]:
+                await asyncio.to_thread(history_media.drop_new, deps, resolved, 0)
+                return _err("A conta do WhatsApp mudou durante o download. Tente de novo.", status=409)
+            rel = history_media.db_path(deps, resolved)
+            # Inside the lock, so the importer re-reading this row sees the file.
+            await asyncio.to_thread(message_repo.set_media, target["id"], rel, None)
         # The Files screen caches its listing; drop it so the file shows up loose.
         await asyncio.to_thread(deps.file_manager.invalidate)
         await ws_manager.broadcast("message_media_updated", {

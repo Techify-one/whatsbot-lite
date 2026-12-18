@@ -26,7 +26,7 @@ Abra o [Whatsbot-lite]({{base_url}}/) pelo endereço HTTPS da sua instalação n
 
 ### Filtrar conversas não lidas
 
-Na [tela inicial de conversas]({{base_url}}/), clique no ícone de balão com um ponto, à direita do campo de pesquisa, para **mostrar só conversas não lidas**. Ao passar o mouse, aparece a dica do botão; quando ativo, ele fica destacado. O filtro inclui os indicadores de mensagens não lidas de clientes, da IA e de menções em grupos, e pode ser combinado com a pesquisa ou com a lista de arquivadas. A lista acompanha as mudanças de leitura: ao ler uma conversa, ela deixa de aparecer no filtro, mas a conversa aberta continua disponível. Clique novamente no ícone para mostrar todas. O filtro não apaga mensagens nem altera o histórico da conversa.
+Na [tela inicial de conversas]({{base_url}}/), clique no ícone de balão com um ponto, à direita do campo de pesquisa, para **mostrar só conversas não lidas**. Ao passar o mouse, aparece a dica do botão; quando ativo, ele fica destacado. O filtro inclui os indicadores de mensagens não lidas de clientes, da IA e de menções em grupos, e pode ser combinado com a pesquisa ou com a lista de arquivadas. Uma conversa que você abre com o filtro ligado **continua na lista mesmo depois de lida**, para você poder voltar nela e marcá-la como não lida de novo (botão direito sobre o contato → **Marcar como não lida**). Ela só sai da lista quando você desligar o filtro e ligá-lo outra vez; aí aparecem apenas as conversas que ainda estão não lidas. Clique novamente no ícone para mostrar todas. O filtro não apaga mensagens nem altera o histórico da conversa.
 
 ### Conversas do WhatsApp
 
@@ -48,9 +48,11 @@ Na [lista de conversas]({{base_url}}/), faça a busca desejada e aguarde o resul
 
 Você pode desmarcar conversas individualmente antes de usar as ações em massa, como ativar ou desativar IA, fixar, marcar leitura, adicionar tags ou arquivar. **Limpar conversas selecionadas** desfaz a seleção. Ao mudar a busca ou alternar entre conversas e arquivadas, a seleção anterior é limpa para evitar ações sobre o resultado antigo. Enquanto a nova lista está carregando, aguarde antes de selecionar.
 
-### Voltar no app instalado no celular
+### Voltar para a lista de conversas
 
-Quando o WhatsBot está instalado na tela inicial do celular (como aplicativo), o botão de voltar do celular e a setinha **←** no canto superior esquerdo fazem a mesma coisa: de dentro de uma conversa ou de uma tela como Configurações, Plugins ou Arquivos, voltam **uma vez** para a lista de conversas. Se o aplicativo foi aberto direto numa conversa (por exemplo, ao tocar numa notificação), voltar também leva à lista em vez de fechar o aplicativo. Com o painel de informações do contato aberto, voltar fecha só o painel. No app instalado, as mensagens também ocupam mais da largura da tela. No navegador comum nada disso muda.
+Em qualquer tela, clique na engrenagem no canto superior direito e escolha **Tela inicial**, o primeiro item do menu, para voltar à [lista de conversas]({{base_url}}/). Se houver uma conversa aberta, ela é fechada e a lista aparece de novo.
+
+No app instalado no celular (WhatsBot na tela inicial do aparelho), o botão de voltar do celular e a setinha **←** no canto superior esquerdo fazem a mesma coisa: de dentro de uma conversa ou de uma tela como Configurações, Plugins ou Arquivos, voltam **uma vez** para a lista de conversas. Se o aplicativo foi aberto direto numa conversa (por exemplo, ao tocar numa notificação), voltar também leva à lista em vez de fechar o aplicativo. Com o painel de informações do contato aberto, voltar fecha só o painel. No app instalado, as mensagens também ocupam mais da largura da tela. No navegador comum nada disso muda.
 
 ### Ler mensagens antigas de uma conversa
 
@@ -66,6 +68,10 @@ Ao abrir uma conversa, o WhatsBot-Lite mostra primeiro as mensagens mais recente
 O atalho de busca do navegador (Ctrl+F) só encontra o que já está carregado na tela. Para procurar em todo o histórico, use a busca do WhatsBot-Lite.
 
 [Abrir conversas]({{base_url}}/)
+
+### Atualizar o nome de um grupo
+
+Mude o nome nas informações do grupo no **WhatsApp do celular**. Com o WhatsApp conectado, o novo nome aparece na [lista de conversas]({{base_url}}/) e no topo do grupo aberto. Em algumas instalações, a atualização pode levar cerca de um minuto. Se ainda aparecer o nome antigo, abra a conversa do grupo para consultar o WhatsApp novamente. Não é preciso mandar uma mensagem nem recriar a conversa: o histórico, as tags e as configurações do grupo são mantidos.
 
 ### Abrir a conversa de quem falou em um grupo
 
@@ -84,7 +90,7 @@ O painel separa as configurações em três abas:
 
 - **Agente** reúne ativação da IA, instruções, contexto e comportamento das respostas. [Abrir aba Agente]({{base_url}}/painel?aba=agente)
 - **Modelos e mídia** reúne chave de API, modelos, leitura de áudios, imagens e documentos e o download automático de arquivos. [Abrir aba Modelos e mídia]({{base_url}}/painel?aba=modelos-midia)
-- **Sistema** reúne acesso, atualizações, importar e exportar, banco de dados e o motor do WhatsApp. [Abrir aba Sistema]({{base_url}}/painel?aba=sistema)
+- **Sistema** reúne acesso, atualizações, importar e exportar pacotes, importar o histórico do WhatsApp, banco de dados e o motor do WhatsApp. [Abrir aba Sistema]({{base_url}}/painel?aba=sistema)
 
 Cada opção abaixo tem um link direto. Ao abrir esse link, o WhatsBot-Lite seleciona a aba certa e leva a pessoa até a configuração.
 
@@ -208,7 +214,7 @@ Em **Painel → Modelos e mídia → API e Modelos**, escolha o modo de **Transc
 
 Em **Painel → Modelos e mídia → Download automático de mídia**, há uma tabela com áudios, fotos e figurinhas, vídeos e documentos. Para cada tipo, marque se o arquivo deve ser guardado nas **conversas individuais** e nos **grupos**, e clique em **Salvar configurações** no fim do painel. O padrão guarda só os áudios; fotos, figurinhas, vídeos e documentos não são guardados, o que poupa muito espaço, principalmente em grupos movimentados.
 
-O que não for guardado continua aparecendo na conversa como “Foto não baixada” (ou Vídeo, Documento...), e a IA ainda descreve a imagem, lê o documento ou transcreve o áudio antes de o arquivo ser descartado, então o texto fica guardado. Esse texto aparece num cartão roxo **Transcrição privada**, que só você vê (o cliente nunca recebe): ele vem recolhido, numa linha só, e basta tocar nele para abrir ou fechar. Quem quiser ver o arquivo depois pode clicar em **Baixar** no balão: o WhatsBot tenta buscá-lo de novo no WhatsApp. Isso só funciona se o WhatsApp ainda tiver o arquivo; mensagens com mais de algumas semanas costumam não estar mais disponíveis, e o aviso aparece no próprio balão.
+O que não for guardado continua aparecendo na conversa como “Foto não baixada” (ou Vídeo, Documento...), e a IA ainda descreve a imagem, lê o documento ou transcreve o áudio antes de o arquivo ser descartado, então o texto fica guardado. Esse texto aparece num cartão roxo **Transcrição privada**, que só você vê (o cliente nunca recebe): ele vem recolhido, numa linha só, e basta tocar nele para abrir ou fechar. Quem quiser ver o arquivo depois pode clicar em **Baixar** no balão: o WhatsBot tenta buscá-lo de novo no WhatsApp. Isso só funciona se o WhatsApp ainda tiver o arquivo; mensagens com mais de algumas semanas costumam não estar mais disponíveis, e o aviso aparece no próprio balão. Se você definiu um limite de espaço em **Arquivos** e ele foi atingido, o WhatsBot também deixa de guardar os arquivos novos e o **Baixar** mostra o aviso **Download bloqueado** até você apagar algumas mídias em [Arquivos]({{base_url}}/arquivos).
 
 [Abrir download automático de mídia]({{base_url}}/painel?aba=modelos-midia#download-midia)
 
@@ -289,6 +295,10 @@ A tela só mostra o que é seguro apagar. Conversas, contatos, configurações, 
 
 Se você quiser acompanhar o espaço, use **Definir um limite de espaço** (em GB) para ver a barra de uso; sem limite, a tela mostra só o total. Quando o limite é definido pela hospedagem, o campo fica bloqueado e a tela avisa.
 
+**O que acontece quando o limite é atingido.** O limite também vale na prática: quando o espaço usado chega ao limite (a barra fica vermelha), o WhatsBot **para de guardar** fotos, vídeos, áudios e documentos que chegam, mesmo os que estão marcados para serem guardados em **Download automático de mídia**. A mensagem continua aparecendo normalmente na conversa, como “Foto não baixada” (ou Vídeo, Áudio, Documento...), e a IA ainda descreve ou transcreve o conteúdo antes de o arquivo ser descartado, então nada do texto se perde. Se você clicar em **Baixar** nesse balão, aparece o aviso **Download bloqueado**: o download da mídia foi bloqueado pelo limite de armazenamento definido em Arquivos. O botão **Ir para Arquivos** do aviso leva direto para esta tela; apague algumas mídias para liberar espaço e depois clique em **Baixar** de novo. Não é preciso mexer em mais nada: assim que sobrar espaço abaixo do limite, os próximos arquivos voltam a ser guardados e o **Baixar** volta a funcionar. Mensagens que já tinham o arquivo guardado continuam abrindo normalmente. Quem não definiu limite nunca vê esse bloqueio. Para dar mais espaço sem apagar nada, aumente o limite em **Mudar limite de espaço** (quando ele não for definido pela hospedagem).
+
+**Aviso de espaço quase no limite.** Antes de o limite ser atingido, o WhatsBot avisa. Quando o espaço usado chega a **90% do limite**, aparece em qualquer tela o aviso **Seu espaço de arquivos está quase no limite**, dizendo quanto você já usou (por exemplo, “9,5 GB dos 10 GB do limite de espaço (95%)”). Ele tem dois botões: **Ir para Arquivos**, que leva direto para [Arquivos]({{base_url}}/arquivos), e **Agora não**, que fecha o aviso. Sem mais nada, o aviso volta na próxima vez que você abrir ou atualizar a página; para não vê-lo por 24 horas, marque **Não mostrar nas próximas 24h** antes de fechar. Nada é bloqueado nem apagado nessa fase: o bloqueio de mídia nova só começa quando o limite é atingido (100%). Para evitar o bloqueio, apague em Arquivos o que você não precisa mais, principalmente vídeos e documentos grandes, ou aumente o limite em **Mudar limite de espaço** (quando ele não for definido pela hospedagem). Se você definir o limite pela própria tela Arquivos e já estiver perto dele, o aviso passa a valer na hora. Quem não definiu limite nunca vê esse aviso, e na própria tela Arquivos ele não abre, porque a barra de uso já mostra o quanto falta.
+
 [Abrir arquivos]({{base_url}}/arquivos)
 
 ### Testar o atendimento como se fosse um cliente (Sandbox)
@@ -297,7 +307,7 @@ A tela **Sandbox** (menu da engrenagem → **Sandbox**) é o celular de um clien
 
 Passos comuns:
 
-1. Abra o Sandbox, escreva o **Número do cliente** (por exemplo `5511999999999`) e um **Nome**, e clique em **Usar este número**.
+1. Abra o Sandbox, escreva o **Número do cliente** (por exemplo `5511999999999`) e um **Nome**, e escolha se a **IA da conversa** começa ligada ou desligada (caixa ao lado do nome) e clique em **Usar este número**. Para mudar depois, use **Configurações → IA desta conversa ligada**.
 2. Escreva mensagens, envie fotos, vídeos, documentos e áudios gravados, responda a uma mensagem, reaja ou apague uma mensagem sua, como no WhatsApp.
 3. A conversa aparece na lista do painel com a etiqueta **SANDBOX**. O que você responder ali (manualmente ou pela IA) aparece no Sandbox, e não é enviado para o WhatsApp. Mensagens privadas, transcrições e anotações internas ficam só no painel, porque um cliente de verdade não as vê.
 4. No topo do Sandbox, **Configurações** mostra as duas chaves que decidem se a IA responde:
@@ -305,7 +315,7 @@ Passos comuns:
    - **IA desta conversa ligada**: o mesmo botão de IA da conversa no painel, só para este número.
 
    **Mais configurações** abre o painel.
-5. **Limpar conversa** apaga o histórico do teste. **Parar de simular** faz o número voltar a ser um número comum: as próximas respostas para ele vão para o WhatsApp de verdade.
+5. **Limpar conversa** abre uma janela com três opções: **Limpar somente no Sandbox** (esvazia só a tela de teste e mantém o histórico no WhatsBot), **Limpar no Sandbox e no WhatsBot** (apaga as mensagens nos dois lugares e mantém o contato) e **Limpar nos dois e apagar o contato** (apaga tudo de uma vez; o contato é criado do zero quando você mandar a próxima mensagem). **Parar de simular** faz o número voltar a ser um número comum: as próximas respostas para ele vão para o WhatsApp de verdade.
 
 Se o número escolhido já tiver uma conversa real, o Sandbox avisa antes de começar, porque enquanto ele estiver sendo simulado as respostas para esse número não vão para o WhatsApp.
 
@@ -420,12 +430,45 @@ Em **Painel → Sistema → Avançado → Atualizar WhatsBot-Lite**, altere **Av
 
 Em **Painel → Sistema → GOWA**, consulte a versão, atualização e opções de conexão do motor responsável pelo WhatsApp. A versão instalada também aparece ao lado do status de conexão no topo do Painel. Se o WhatsBot-Lite não conseguir descobrir qual versão está instalada, ele mostra **não identificada** em vez de um número.
 
-Depois que você atualiza o WhatsBot-Lite, ele pode abrir sozinho um aviso **Motor do WhatsApp recomendado** quando a nova versão sugere um motor mais novo que o instalado. Nunca é obrigatório: clique em **Atualizar agora** para instalar (a instalação confere a integridade e volta à versão anterior sozinha se algo falhar) ou em **Agora não** para continuar como está. O aviso não volta para a mesma versão, só quando uma atualização do WhatsBot-Lite recomendar outra. Se você escolheu **Agora não** e mudou de ideia, use **Instalar a recomendada** na mesma tela do GOWA. Para voltar à versão anterior, use o botão **Reverter** ali também.
+A mesma tela mostra **Recomendada nesta versão** para você comparar com a versão instalada. Depois que você atualiza o WhatsBot-Lite, ele pode abrir sozinho um aviso **Motor do WhatsApp recomendado** se o motor instalado for mais antigo. Nunca é obrigatório: clique em **Atualizar agora** para instalar (a instalação confere a integridade e volta à versão anterior sozinha se algo falhar) ou em **Agora não** para continuar como está. O aviso não volta para a mesma versão, só quando uma atualização do WhatsBot-Lite recomendar outra. Se você escolheu **Agora não** e mudou de ideia, use **Instalar a recomendada** na mesma tela do GOWA. Para voltar à versão anterior, use o botão **Reverter** ali também.
 
 [Abrir versão e atualização do GOWA]({{base_url}}/painel?aba=sistema#gowa-version)
 
 **Requisito mínimo de processador.** No **Linux** (incluindo Docker e Coolify), o motor do WhatsApp a partir da versão 9.8 funciona também em **processadores antigos** (sem AVX2): o WhatsBot-Lite percebe sozinho e, na primeira vez, faz um download extra automático de cerca de 17 MB da versão oficial que roda nesses processadores. Não é preciso instalar nada nem configurar nada. Se nem isso for possível (por exemplo, sem internet), a atualização não é instalada: aparece o aviso **Ambiente incompatível com a versão do GOWA** e a versão atual continua funcionando. O painel então deixa de oferecer atualizações do GOWA e mostra um botão **Baixar a última versão compatível (9.7.0)**. Quem trocou para um computador mais novo, ou quando a internet voltar, usa **Testar de novo** no aviso para voltar a receber atualizações. No **Windows** e no **Mac** não há requisito extra hoje, mas isso pode mudar conforme a forma como cada versão do motor é publicada; processadores antigos nesses sistemas não foram testados.
 
+
+### Importar conversas anteriores do WhatsApp
+
+Traz para o WhatsBot-Lite as conversas que já existiam no WhatsApp antes da conexão. É opcional e só acontece quando você pede: nada é importado sozinho ao reconectar.
+
+- **Na primeira configuração:** na tela do QR Code, marque **Quero importar conversas anteriores** antes de ler o código. Depois de conectar, o formulário aparece. Você pode iniciar a importação e tocar em **Continuar configuração** sem esperar ela terminar. Sem marcar a caixa, a configuração segue como sempre.
+- **A qualquer momento:** em **Painel → Sistema → Importar histórico do WhatsApp**, com o WhatsApp já conectado. Não é preciso desconectar, ler outro QR Code, ter saldo nem configurar a IA. O botão **Iniciar importação** é separado de **Salvar configurações**.
+
+Como usar:
+
+1. Confira a conta conectada mostrada na tela.
+2. Em **Importar a partir de**, escolha o dia inicial. A importação vai da meia-noite desse dia até agora, em conversas individuais, grupos e arquivadas. Não aceita data futura.
+3. Em **Tentar baixar também**, marque o que quiser, em qualquer combinação: **Áudios e mensagens de voz**, **Imagens** e **Documentos e outros arquivos** (PDF, Word, planilhas, apresentações, ZIP e qualquer outro formato enviado como arquivo). Sem nenhuma marcada, a importação é **Só mensagens**: traz textos, legendas, horários e quem escreveu, e as mídias aparecem como balões sem o arquivo. Vídeos e figurinhas não são baixados. Uma foto enviada "como documento" conta como documento.
+4. Toque em **Iniciar importação**.
+
+O que saber:
+
+- As conversas arquivadas também entram. Uma conversa nova vai para **Arquivados** se o WhatsApp informar esse estado na hora da importação. Quando essa informação não chega, a conversa pode aparecer na caixa de entrada. Para conversas que já existem no WhatsBot-Lite, a importação mantém a organização atual.
+- Se atingir o limite de armazenamento, o sistema mantém as mensagens e para de baixar anexos. Libere espaço em [Arquivos]({{base_url}}/arquivos) e repita a importação para buscar os arquivos que faltaram.
+- O WhatsApp pode não fornecer todo o período nem alguns arquivos antigos. Áudios, imagens e documentos podem ocupar bastante espaço em disco (veja em [Arquivos]({{base_url}}/arquivos)).
+- A importação não envia respostas, não marca nada como lido e não usa a IA nem créditos. As mensagens importadas podem servir de contexto para as próximas respostas da IA.
+- O objetivo é trazer as mensagens anteriores às que já estão no WhatsBot-Lite. Lacunas no meio de conversas antigas podem continuar.
+- A tela mostra a etapa atual e números reais (conversas examinadas, mensagens adicionadas, arquivos baixados e indisponíveis). Não existe porcentagem, porque não dá para saber quanto histórico o celular ainda guarda.
+- Pode fechar a página: a importação continua e o andamento aparece de novo ao voltar. Para parar, use **Cancelar importação**. O que já foi importado continua nas conversas.
+- Pode repetir quantas vezes quiser. Mensagens não são duplicadas e só os arquivos que faltam são buscados: por exemplo, importe só mensagens hoje e repita amanhã marcando **Imagens** para trazer apenas as fotos. Desmarcar uma opção nunca apaga arquivos.
+- Se o WhatsBot-Lite reiniciar ou a conta mudar durante a importação, ela aparece como **interrompida**: basta iniciar de novo.
+- Para tentar recuperar um arquivo recebido que ficou sem download, use **Baixar** no balão com a mesma conta conectada. Para envios seus, repita a importação com o tipo selecionado. A importação não restaura arquivos que você removeu em **Arquivos**.
+- Para salvar um documento importado, toque no nome dele na conversa. Em [Arquivos]({{base_url}}/arquivos), os PDFs reconhecidos têm prévia. Word, planilhas, ZIP e formatos sem prévia ficam disponíveis para download. A opção de anexos não muda o download automático das próximas mensagens.
+- Se o painel avisar que este WhatsBot-Lite já tinha conversas de antes, é porque as mensagens importadas vão para a mesma base dessas conversas. Se outro número já esteve conectado aqui, as conversas dos dois ficam juntas; marque a confirmação só se estiver de acordo.
+- Se o painel avisar que a importação está bloqueada, este WhatsBot-Lite já recebeu histórico de outro número. Para não misturar conversas de contas diferentes, não é possível importar o histórico de outra conta na mesma instalação.
+- Se aparecer que a versão do motor do WhatsApp não consegue pedir mensagens antigas ao celular, só o que a conexão já recebeu é importado. Veja [versão do GOWA]({{base_url}}/painel?aba=sistema#gowa-version).
+
+[Abrir importação de histórico]({{base_url}}/painel?aba=sistema#historico-whatsapp)
 
 ### Configurar o proxy da conexão do WhatsApp
 
@@ -467,6 +510,14 @@ para aparecer devido ao cache da consulta. Abra [Atualizar WhatsBot-Lite]({{base
 
 Abra a engrenagem → **Intenções** para configurar a classificação silenciosa e tarefas temporárias: [Abrir Intenções]({{base_url}}/intents).
 
+Para comparar o novo layout, abra engrenagem → **Intenções (novo padrão)**: [Abrir a nova tela]({{base_url}}/intents/padrao). O link **Versão atual** volta ao layout original. As duas telas usam as mesmas intenções e tarefas: o que for salvo ou excluído em uma também muda na outra.
+
+Na nova tela, use a busca, **Situação**, **Tipo de ação** e **Filtros**. A busca, os filtros, a ordem e a página acompanham o endereço copiado. **Colunas** guarda suas preferências neste navegador; também é possível clicar com o botão direito no título da coluna para movê-la, ocultá-la ou ajustar a largura. Clique numa linha para editar, ou use **⋯** para ativar, desativar ou excluir. Excluir não tem restauração.
+
+**Nova intenção** e a edição abrem uma página com **Salvar** no topo: [Criar intenção]({{base_url}}/intents/padrao/novo/edit). Use **Salvar** ou **Ctrl+S**; antes de sair com mudanças não salvas, a página pede confirmação. Na seção **Arquivos para enviar**, use **Adicionar** e **Anexar arquivos**. Para ajustar como a tarefa termina, abra **Encerramento → Personalizar**. A descrição abaixo sobre o editor em janela vale apenas para a versão atual.
+
+Na navegação da nova tela, abra [Teste de classificação]({{base_url}}/intents/padrao?vista=test) para testar sem executar, [Tarefas e aprovações]({{base_url}}/intents/padrao?vista=tasks) para abrir uma tarefa e revisar a operação antes de aprovar, ou [Decisões]({{base_url}}/intents/padrao?vista=decisions) para consultar as últimas classificações.
+
 A **detecção de intenções** tem seu próprio interruptor, separado de **Ativar agente de IA para responder mensagens**, na aba Agente. O antigo seletor de modos foi removido: somente os checkboxes atuais controlam a ativação. Com a detecção ligada, o sistema trata somente intenções cadastradas e volta ao silêncio ao concluir a tarefa. Desligar a detecção não muda a preferência do agente geral; ela volta a valer conforme seu checkbox. Enquanto a detecção está ligada, não há atendimento geral como alternativa: sem intenção correspondente e sem tarefa em andamento, a mensagem é guardada, mas não recebe resposta. Um **“oi”** sozinho, por exemplo, não inicia atendimento quando não corresponde a uma intenção cadastrada. Falha no classificador ou confiança insuficiente também mantêm o silêncio, sem chamar o agente geral.
 
 No **Painel → Modelos e mídia**, depois da transcrição de áudio e antes de Download automático de mídia, fica o bloco **Ações por intenção**: [Configurar detecção de intenções]({{base_url}}/painel?aba=modelos-midia#intent-model). Marque **Ativar detecção de intenções** e escolha o **Modelo de decisão**. O link **Gerenciar intenções**, no cabeçalho desse bloco, abre a lista. Use o botão geral **Salvar configurações**, no fim do Painel, para aplicar tudo; não há salvamento separado. A integração é sempre Techify e usa a chave de API já cadastrada acima, sem outra chave. **Avançado** reúne contexto, tempo limite, chamadas por minuto, limite diário e atualização do catálogo. Para ativar a detecção são necessários chave Techify válida e modelo disponível. **A senha do painel é opcional e não impede ativar intenções**; ela continua recomendada para proteger o acesso, especialmente quando o painel está acessível pela rede. Se o salvamento for recusado, a opção não foi aplicada e volta ao estado anterior ao atualizar a página; confira a mensagem de erro. Salve a chave e atualize o catálogo caso os modelos apareçam indisponíveis.
@@ -479,6 +530,8 @@ Na lista em tabela, clique em **Nova intenção** ou **Editar**: abre um pop-up 
 - **Instruções:** escreva o que o agente deve fazer. Esse conteúdo entra no prompt da tarefa e não é enviado literalmente. O agente pode conversar para obter os dados necessários e volta ao silêncio ao concluir. Para um teste de agendamento, peça explicitamente horários fictícios; isso não cria uma reserva real.
 - **Ferramenta:** selecione explicitamente uma ou mais ferramentas para concluir o pedido.
 - **Plugin:** escolha um plugin ativo com ferramentas. Somente as ferramentas disponíveis desse plugin no momento de salvar serão autorizadas; instalar/ativar um plugin depois não amplia tarefas em andamento.
+
+**Arquivos para enviar:** logo abaixo das instruções, em **Como responder**, clique em **Anexar arquivos** para guardar até 10 arquivos nessa intenção: fotos, vídeos, áudios, PDFs e outros documentos (até 50 MB cada). Cada arquivo ganha um nome, que você pode trocar no próprio campo; dois arquivos não podem ter o mesmo nome. Nas instruções, digite **@** para citar um arquivo: abre uma lista com os arquivos anexados, que vai filtrando enquanto você digita (sem diferença de acento nem maiúscula). Use as setas para escolher e **Enter** ou **Tab** para inserir; **Esc** fecha só a lista. Também dá para clicar no arquivo. O nome citado fica destacado no texto, por exemplo: “Se pedirem o cardápio, envie @Cardápio. Se pedirem o contrato, envie @Contrato”. O botão **Citar com @**, ao lado de cada arquivo, insere a citação onde o cursor estava. Ao renomear um arquivo, as citações dele nas instruções são atualizadas sozinhas. Uma palavra com @ que não corresponde a nenhum arquivo anexado aparece em um aviso abaixo das instruções e não envia nada; um e-mail como contato@empresa.com não conta como citação. A IA só envia os arquivos que as instruções mandam para a situação: você pode anexar 10 e apenas um ser enviado. O arquivo chega ao contato logo depois da mensagem de texto e aparece na conversa como enviado pela IA. Instruções antigas com o formato [arquivo: Nome] continuam valendo; nesse formato, citar um nome que não está anexado faz o salvamento ser recusado com o nome que falta. Fotos JPG e PNG chegam como foto e vídeos MP4, MKV e AVI chegam como vídeo; outros formatos de imagem e vídeo (como WEBP ou MOV) chegam como documento. Use o ícone de abrir para conferir um arquivo e o de lixeira para removê-lo; arquivos removidos ou de intenções excluídas são apagados ao salvar. Os arquivos ficam guardados à parte, não aparecem na tela **Arquivos** e não entram no Importar/Exportar. A IA nunca vê o conteúdo dos arquivos, só o nome e o tipo, então descreva nas instruções o que cada um contém se isso importar.
 
 O cabeçalho e o rodapé do editor permanecem visíveis enquanto os campos rolam. No rodapé ficam **Intenção ativa**, **Cancelar** e **Salvar intenção**. **Cancelar** ou o botão × fecham sem salvar; Escape também fecha quando não há salvamento em andamento.
 

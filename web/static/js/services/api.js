@@ -82,6 +82,20 @@ export async function refreshQr() {
   return request('POST', '/api/qr/refresh');
 }
 
+// ── WhatsApp history import ────────────────────────────────────────
+
+export async function getHistoryImportStatus() {
+  return request('GET', '/api/whatsapp/history-import/status');
+}
+
+export async function startHistoryImport(payload) {
+  return request('POST', '/api/whatsapp/history-import', payload);
+}
+
+export async function cancelHistoryImport(runId) {
+  return request('POST', `/api/whatsapp/history-import/${encodeURIComponent(runId)}/cancel`);
+}
+
 // ── Setup wizard ───────────────────────────────────────────────────
 
 export async function setupRequestKey() {
@@ -97,8 +111,10 @@ export async function setupKeyStatus() {
 // webhook GOWA calls (/api/webhook), in GOWA's payload shape; what the business
 // sends back arrives over the WebSocket as `sandbox_event`.
 
-export async function sandboxSession(phone, force = false) {
-  return request('POST', '/api/sandbox/session', { phone, force });
+export async function sandboxSession(phone, force = false, aiEnabled = undefined) {
+  const body = { phone, force };
+  if (typeof aiEnabled === 'boolean') body.ai_enabled = aiEnabled;
+  return request('POST', '/api/sandbox/session', body);
 }
 
 export async function sandboxRelease(phone) {
@@ -114,8 +130,8 @@ export async function sandboxSetAutoReply(enabled) {
   return request('PUT', '/api/sandbox/settings', { auto_reply: !!enabled });
 }
 
-export async function sandboxClear(phone) {
-  return request('POST', '/api/sandbox/clear', { phone: phone || '' });
+export async function sandboxClear(phone, deleteContact = false) {
+  return request('POST', '/api/sandbox/clear', { phone: phone || '', delete_contact: !!deleteContact });
 }
 
 // Same request GOWA makes for every WhatsApp event.

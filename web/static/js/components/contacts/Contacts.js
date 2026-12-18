@@ -11,7 +11,7 @@ import { StartChatWarningModal } from './StartChatWarningModal.js';
 import { formatPhoneDisplay } from './utils.js';
 import { privacyFromConfig, maskPhone } from '../../utils/privacy.js';
 import { sameMessage, findDuplicateIndex } from '../../services/messages.js';
-import { applyContactListEvent } from '../../services/contactListEvents.js';
+import { applyContactListEvent, withGroupName, withGroupNames } from '../../services/contactListEvents.js';
 import nav from '../../utils/navigation.js';
 import { filterUnreadContacts } from '../../utils/unreadContacts.js';
 import { confirmBulk } from '../../utils/bulkConfirm.js';
@@ -40,12 +40,17 @@ function hydrateMessages(list) {
 
 // ── Main Component ───────────────────────────────────────────────
 
-export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsChanged, contactTagsUpdated, contactAiToggled, messagesRead, messageStatus, messageAction, messageReaction, mediaUpdated, avatarUpdated, groupParticipantsChanged, initialContactId, initialMessageId, wsConnected, wsResyncNonce = 0, contactListEvent = null, config, onConfigSave, onUnreadChange }) {
+export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsChanged, contactTagsUpdated, contactAiToggled, messagesRead, messageStatus, messageAction, messageReaction, mediaUpdated, avatarUpdated, groupParticipantsChanged, initialContactId, initialMessageId, wsConnected, wsResyncNonce = 0, contactListEvent = null, homeSignal = 0, config, onConfigSave, onUnreadChange }) {
   const [contacts, setContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [unreadOnly, setUnreadOnly] = useState(false);
-  useEffect(() => { setSelectedPhones([]); }, [unreadOnly]);
+  // Conversations opened while the unread filter is on: they stay listed after being read
+  // (so they can be marked unread again) until the filter is toggled off and on.
+  const [keptUnread, setKeptUnread] = useState(() => new Set());
+  const keptUnreadRef = useRef(keptUnread);
+  keptUnreadRef.current = keptUnread;
+  useEffect(() => { setSelectedPhones([]); setKeptUnread(new Set()); }, [unreadOnly]);
   const [selected, setSelected] = useState(null);
   const conversationSearch = useConversationSearch(selected);
   const searchScopeActive = !!selected && conversationSearch.phone === selected;
@@ -79,6 +84,10 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedPhones, setSelectedPhones] = useState([]);
   const pendingWsMessages = useRef({});
+  // Buffer renames only for requests already in flight. Later requests get
+  // the persisted name, including any changes missed while disconnected.
+  const pendingGroupNames = useRef({ list: {}, detail: {} });
+  const groupNamesSeen = useRef(contactListEvent);
   const selectedRef = useRef(null);
   const typingTimers = useRef({});
   const contactsRef = useRef([]);
@@ -247,7 +256,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const selectAllContacts = useCallback(() => {
     if (loadedFilterKeyRef.current !== filterKeyRef.current) return;
     // getContacts returns the complete filtered result, not a viewport/page.
-    setSelectedPhones([...new Set(filterUnreadContacts(contactsRef.current, unreadOnly).map(c => c.phone))]);
+    setSelectedPhones([...new Set(filterUnreadContacts(contactsRef.current, unreadOnly, keptUnreadRef.current).map(c => c.phone))]);
   }, [unreadOnly]);
   const clearSelection = useCallback(() => { setSelectedPhones([]); setSelectionMode(false); }, []);
 
@@ -420,13 +429,15 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
   const fetchContacts = useCallback((q = '') => {
     const reqId = ++listReq.current;
     const requestedKey = JSON.stringify([q, showArchivedRef.current]);
+    pendingGroupNames.current.list = {};
     setLoading(true);
     getContacts(q, showArchivedRef.current).then(res => {
       if (reqId !== listReq.current || requestedKey !== filterKeyRef.current) return;
       if (res.ok) {
+        const rows = withGroupNames(res.data, pendingGroupNames.current.list);
         loadedFilterKeyRef.current = requestedKey;
-        setContacts(res.data);
-        contactsRef.current = res.data;
+        setContacts(rows);
+        contactsRef.current = rows;
       }
       setLoading(false);
     }).catch(() => {
@@ -519,6 +530,17 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     setSelectedPhones([]);
   }, [showArchived]);
 
+  // Gear menu "Tela inicial" while a conversation is open: the URL goes back to "/" but a
+  // conversation picked by click is not tied to it, so close it here. A fresh mount (coming
+  // from another screen) starts with the current value and does nothing.
+  const homeSeenRef = useRef(homeSignal);
+  useEffect(() => {
+    if (homeSignal === homeSeenRef.current) return;
+    homeSeenRef.current = homeSignal;
+    lastResolvedId.current = null;
+    setSelected(null);
+  }, [homeSignal]);
+
   // Resolve initialContactId → phone when contacts are loaded
   useEffect(() => {
     if (initialContactId == null) {
@@ -580,6 +602,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     const controller = new AbortController();
     detailAbort.current = controller;
     const reqId = ++detailReq.current;
+    pendingGroupNames.current.detail = {};
 
     // Buffer messages that arrive while the request is in flight.
     const preFetchBuffer = pendingWsMessages.current[phone] || [];
@@ -591,7 +614,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
         // A newer request (another contact, another jump) owns the screen now.
         if (reqId !== detailReq.current || selectedRef.current !== phone) return false;
         if (res && res.ok) {
-          const data = res.data;
+          const data = withGroupName(res.data, pendingGroupNames.current.detail);
           const duringFetch = pendingWsMessages.current[phone] || [];
           const hasNewer = !!data.has_more_after;
           // While the window is not at the live edge, a WS message belongs to
@@ -627,12 +650,53 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     if (phone) loadDetail(phone, { around: null });
   }, [wsResyncNonce]);
 
-  // Contact removed / archived / pinned by something other than this screen (another tab or device, the
-  // server). Our own buttons already update the list locally, so applying their echo is a no-op.
+  // Update the sidebar and open group without reloading its messages. If a
+  // search is active, the server also recomputes which results match.
   useEffect(() => {
     if (!contactListEvent) return;
+    if (contactListEvent.type === 'history') {
+      fetchContacts(searchRef.current);
+      // Read-only pages: no read receipts, re-selection or jump to the live edge.
+      const phone = selectedRef.current;
+      const req = detailReq.current;
+      const rows = contactDataRef.current?.messages || [];
+      const first = rows.find(m => m._id != null);
+      if (!phone) return;
+      const refresh = async () => {
+        let cursor = first?._id;
+        const current = new Set(rows.map(m => m._id));
+        for (let offset = 0; offset <= rows.length; offset += PAGE_LIMIT) {
+          const args = offset ? { after: cursor } : cursor ? { around: cursor } : {};
+          const res = await getContactMessages(phone, { ...args, limit: offset ? PAGE_LIMIT : PAGE_LIMIT * 2 });
+          if (!res?.ok || req !== detailReq.current || phone !== selectedRef.current) return;
+          const page = res.data;
+          const updated = new Map(hydrateMessages(page.messages).map(m => [m._id, m]));
+          const more = page.has_more_before || (first && page.messages[0]?._id !== first._id);
+          const initial = offset === 0;
+          setContactData(prev => {
+            if (!prev || prev.phone !== phone) return prev;
+            if (!prev.messages.length) return { ...prev, ...page, messages: [...updated.values()] };
+            return { ...prev, messages: prev.messages.map(m => updated.get(m._id) || m),
+              has_more_before: !!(prev.has_more_before || (initial && more)),
+              quoted: withQuoted(prev.quoted, page.quoted) };
+          });
+          cursor = page.messages.at(-1)?._id;
+          if (!page.has_more_after || !cursor || !current.has(cursor)) break;
+        }
+      };
+      refresh().catch(() => {});
+      return;
+    }
+    if (contactListEvent.type === 'group_names') {
+      if (groupNamesSeen.current === contactListEvent) return;
+      groupNamesSeen.current = contactListEvent;
+      const { names } = contactListEvent;
+      Object.assign(pendingGroupNames.current.list, names);
+      Object.assign(pendingGroupNames.current.detail, names);
+      setContactData(prev => withGroupName(prev, names));
+    }
     const r = applyContactListEvent(contactsRef.current, contactListEvent, {
-      showArchived: showArchivedRef.current, selectedPhone: selectedRef.current,
+      showArchived: showArchivedRef.current, selectedPhone: selectedRef.current, search: searchRef.current,
     });
     if (r.contacts !== contactsRef.current) {
       contactsRef.current = r.contacts;
@@ -669,6 +733,10 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
     setLoadingOlder(false);
     setLoadingNewer(false);
     loadingMoreRef.current = false;
+    // Unread filter on: keep this conversation listed once its badges are cleared below.
+    if (unreadOnly) {
+      setKeptUnread(prev => (prev.has(selected) ? prev : new Set(prev).add(selected)));
+    }
     // Clear unread badges immediately in local state (only if page is visible)
     if (pageVisibleRef.current) {
       setContacts(prev => prev.map(c =>
@@ -1172,7 +1240,7 @@ export function Contacts({ newMessage, chatPresence, contactInfoUpdated, tagsCha
       <!-- Sidebar -->
       <div class="shrink-0 border-r border-wa-border transition-all duration-300 overflow-hidden ${sidebarHidden ? 'lg:w-0 lg:border-r-0' : 'lg:w-[400px]'} ${selected && !searchPanelVisible ? 'hidden lg:flex lg:flex-col' : 'flex flex-col w-full'}">
         <${ContactList}
-          contacts=${filterUnreadContacts(contacts, unreadOnly)}
+          contacts=${filterUnreadContacts(contacts, unreadOnly, keptUnread)}
           unreadOnly=${unreadOnly}
           onToggleUnread=${() => setUnreadOnly(value => !value)}
           loading=${loading}

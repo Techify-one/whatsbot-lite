@@ -70,8 +70,10 @@ _ENV_OVERRIDES: dict[str, tuple[str, Callable[[str], Any]]] = {
     "WHATSBOT_BATCH_DELAY": ("message_batch_delay", float),
     "WHATSBOT_AI_ENGINE": ("ai_engine_enabled", lambda v: v.lower() in ("1", "true", "yes")),
     "WHATSBOT_GOWA_AUTO_CHECK": ("gowa_auto_check_enabled", lambda v: v.lower() in ("1", "true", "yes")),
-    # Hosting sets this to cap an instance; it wins over the value saved in the panel.
-    "WHATSBOT_DISK_LIMIT_GB": ("disk_limit_gb", float),
+    # Hosting sets this to cap the FILES space of an instance (Arquivos screen); it wins over the
+    # value saved in the panel. It used to be WHATSBOT_DISK_LIMIT_GB (read as a DISK limit): that
+    # name is NOT read anymore, a host that only sets it leaves the field free (no limit).
+    "WHATSBOT_FILES_LIMIT_GB": ("disk_limit_gb", float),
 }
 
 # Reverse lookup: config_key -> (env_key, cast). Used by get() to apply env overrides on-demand.
@@ -154,7 +156,8 @@ DEFAULT_CONFIG = {
     },
     # Limite de espaço para a barra de uso do gerenciador de arquivos. 0 = sem
     # limite (a tela mostra só o total usado). Override por env
-    # ``WHATSBOT_DISK_LIMIT_GB`` (hospedagem), que trava o campo na tela.
+    # ``WHATSBOT_FILES_LIMIT_GB`` (hospedagem), que trava o campo na tela. O nome antigo
+    # ``WHATSBOT_DISK_LIMIT_GB`` não é mais lido.
     "disk_limit_gb": 0.0,
     # --- Privacidade na tela (gravar vídeo, compartilhar a tela) ---------------
     # Só muda o que o painel MOSTRA na lista de conversas, no cabeçalho da conversa
@@ -225,6 +228,12 @@ DEFAULT_CONFIG = {
 
 
 _MISSING = object()
+
+
+def files_limit_env_locked() -> bool:
+    """True when hosting sets the files limit by env (``WHATSBOT_FILES_LIMIT_GB``): the Arquivos
+    field is then locked and the panel cannot change it."""
+    return bool(os.environ.get("WHATSBOT_FILES_LIMIT_GB", "").strip())
 
 
 _llm_session_id_cache: str = ""

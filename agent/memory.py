@@ -115,7 +115,7 @@ class ContactMemory:
         return message_repo.get_all(self.id)
 
     def save(self):
-        """Persist current contact metadata to SQLite."""
+        """Persist contact metadata, except group identity managed by WhatsApp sync."""
         self.updated_at = time.time()
         contact_repo.update(
             self.id,
@@ -125,25 +125,29 @@ class ContactMemory:
             company=self.info.get("company", ""),
             address=self.info.get("address", ""),
             ai_enabled=1 if self.ai_enabled else 0,
-            is_group=1 if self.is_group else 0,
-            group_name=self.group_name,
             is_archived=1 if self.is_archived else 0,
             can_send=1 if self.can_send else 0,
             unread_count=self.unread_count,
             unread_ai_count=self.unread_ai_count,
         )
 
+    def mark_as_group(self) -> None:
+        """Set the conversation type without writing unrelated cached metadata."""
+        if not self.is_group:
+            contact_repo.update(self.id, is_group=1)
+            self.is_group = True
+
     def add_message(self, role: str, content: str, *,
                     media_type: str | None = None, media_path: str | None = None,
                     status: str | None = None, msg_id: str | None = None,
                     reply_to_msg_id: str | None = None,
                     media_state: str | None = None,
-                    media_name: str | None = None):
+                    media_name: str | None = None, batch_ids: list[str] | None = None):
         message_repo.add(
             self.id, role, content,
             media_type=media_type, media_path=media_path,
             status=status, msg_id=msg_id, reply_to_msg_id=reply_to_msg_id,
-            media_state=media_state, media_name=media_name,
+            media_state=media_state, media_name=media_name, batch_ids=batch_ids,
         )
         # Touch updated_at
         contact_repo.update(self.id)
@@ -246,7 +250,7 @@ class ContactMemory:
             elif mt == "image" and m["role"] == "user":
                 # A discarded/removed image has no media_path: the saved text
                 # (description or placeholder) is all the model gets.
-                if i == last_image_idx and m.get("media_path"):
+                if i == last_image_idx and m.get("media_path") and not m.get("imported_history"):
                     content = _build_image_content(m.get("media_path", ""), m.get("content", ""))
                 else:
                     content = m.get("content") or "[Imagem enviada pelo contato]"

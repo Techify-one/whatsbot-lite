@@ -19,6 +19,8 @@ import { Chat } from './components/Chat.js';
 import { SetupWizard } from './components/SetupWizard.js';
 import { LowBalanceModal } from './components/LowBalanceModal.js';
 import { BulkConfirmHost } from './components/BulkConfirmModal.js';
+import { StorageFullHost } from './components/StorageFullModal.js';
+import { StorageWarnHost } from './components/StorageWarnModal.js';
 import { GowaUpdateModal } from './components/GowaUpdateModal.js';
 import { WhatsNewModal } from './components/WhatsNewModal.js';
 import { useWebSocket } from './hooks/useWebSocket.js';
@@ -71,6 +73,7 @@ const CORE_ROUTES = {
   '/plugins': 'plugins',
   '/tools': 'tools',
   '/intents': 'intents',
+  '/intents/padrao': 'intents-standard',
   '/arquivos': 'files',
   '/chat': 'chat',
 };
@@ -83,6 +86,7 @@ const CORE_TAB_PATHS = {
   plugins: '/plugins',
   tools: '/tools',
   intents: '/intents',
+  'intents-standard': '/intents/padrao',
   files: '/arquivos',
   chat: '/chat',
 };
@@ -96,6 +100,7 @@ function tabFromPath(pluginScreens) {
   if (path.match(/^\/contacts\/\d+$/)) return 'contacts';
   if (path.match(/^\/executions\/\d+$/)) return 'executions';
   if (path.match(/^\/chat(?:\/|$)/)) return 'chat';
+  if (path.match(/^\/intents\/padrao\/[a-z][a-z0-9_]{0,99}\/edit$/)) return 'intents-standard';
   const screen = (pluginScreens || []).find(s => s.path === path);
   if (screen) return pluginTabId(screen);
   return CORE_ROUTES[path] || 'contacts';
@@ -123,6 +128,23 @@ function contactMessageFromPath() {
   return /^\d+$/.test(v || '') ? parseInt(v, 10) : null;
 }
 
+function IntentsStandardPage(props) {
+  const [Page, setPage] = useState(null);
+  const [error, setError] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setError(false);
+    import('./components/intents-standard/Screen.js').then(module => {
+      if (active) setPage(() => module.default);
+    }).catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [attempt]);
+  return Page ? html`<${Page} ...${props} />` : html`<div class="is-screen" role=${error ? 'alert' : 'status'}>
+    ${error ? html`Não foi possível abrir Intenções. <button type="button" onClick=${() => { if (attempt) location.reload(); else retry(n => n + 1); }}>Tentar de novo</button>` : html`<div class="is-skeleton" aria-label="Carregando intenções"><div><span></span><span></span><span></span></div><div><span></span><span></span><span></span></div></div>`}
+  </div>`;
+}
+
 function MenuItem({ active, href, onClick, icon, children }) {
   function handleClick(e) {
     // Let the browser handle modified clicks (Ctrl/Cmd/Shift) and middle-click
@@ -143,7 +165,7 @@ function MenuItem({ active, href, onClick, icon, children }) {
   `;
 }
 
-function GearMenu({ tab, onTabChange, pluginScreens, hasPassword, onLogout, accountUrl }) {
+function GearMenu({ tab, onTabChange, onHome, pluginScreens, hasPassword, onLogout, accountUrl }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -180,12 +202,18 @@ function GearMenu({ tab, onTabChange, pluginScreens, hasPassword, onLogout, acco
       </button>
       ${open ? html`
         <div class="absolute right-0 mt-1 bg-wa-bg rounded-lg shadow-lg border border-wa-border py-1 min-w-[180px] max-h-[80vh] overflow-y-auto">
+          <${MenuItem} active=${tab === 'contacts'} href=${CORE_TAB_PATHS.contacts} onClick=${() => { onHome(); close(); }}
+            icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>`}
+          >Tela inicial</${MenuItem}>
           <${MenuItem} active=${tab === 'dashboard'} href=${CORE_TAB_PATHS.dashboard} onClick=${() => { onTabChange('dashboard'); close(); }}
             icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>`}
           >Painel</${MenuItem}>
           <${MenuItem} active=${tab === 'intents'} href=${CORE_TAB_PATHS.intents} onClick=${() => { onTabChange('intents'); close(); }}
             icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 4 14h7l-1 8 10-13h-7l0-7Z" /></svg>`}
           >Intenções</${MenuItem}>
+          <${MenuItem} active=${tab === 'intents-standard'} href=${CORE_TAB_PATHS['intents-standard']} onClick=${() => { onTabChange('intents-standard'); close(); }}
+            icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M9 10v9" /></svg>`}
+          >Intenções (novo padrão)</${MenuItem}>
           <${MenuItem} active=${tab === 'chat'} href=${CORE_TAB_PATHS.chat} onClick=${() => { onTabChange('chat'); close(); }}
             icon=${html`<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2zM7 9h10v2H7V9zm6 5H7v-2h6v2zm4-6H7V6h10v2z"/></svg>`}
           >Chat</${MenuItem}>
@@ -295,6 +323,8 @@ function App({ onLogout, hasPassword }) {
   // the contact list and the open conversation refetch when this changes.
   const [wsResyncNonce, setWsResyncNonce] = useState(0);
   const [contactListEvent, setContactListEvent] = useState(null);
+  // Bumped by the gear menu's "Tela inicial": Contacts closes the open conversation on a change.
+  const [homeNonce, setHomeNonce] = useState(0);
   const wsEverConnectedRef = useRef(false);
   const [pluginScreens, setPluginScreens] = useState([]);
   const [tab, setTabState] = useState(() => tabFromPath([]));
@@ -361,20 +391,31 @@ function App({ onLogout, hasPassword }) {
       .catch(() => { /* ignore */ });
   }, []);
 
+  const navigationGuard = useRef(null);
+  const registerNavigation = useCallback(guard => {
+    navigationGuard.current = guard;
+    return () => { if (navigationGuard.current === guard) navigationGuard.current = null; };
+  }, []);
   const setTab = useCallback((t) => {
-    setTabState(t);
-    const path = pathForTab(t, pluginScreens);
-    if (window.location.pathname !== path) {
-      // Installed app: replace/jump instead of stacking screens, so ONE back
-      // (system button or the ← arrow) reaches the contact list. It notifies
-      // popstate listeners itself. The web version keeps the plain push below.
-      if (nav.tabNavigate(path)) return;
-      history.pushState(null, '', path);
-      // pushState doesn't fire popstate; notify listeners (e.g. Executions
-      // syncs its detail view with the URL).
-      window.dispatchEvent(new PopStateEvent('popstate'));
-    }
+    const navigate = () => {
+      setTabState(t);
+      const path = pathForTab(t, pluginScreens);
+      if (window.location.pathname !== path) {
+        // Installed app: replace/jump instead of stacking screens, so ONE back
+        // (system button or the ← arrow) reaches the contact list.
+        if (nav.tabNavigate(path)) return;
+        history.pushState(null, '', path);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+    };
+    if (navigationGuard.current) navigationGuard.current(navigate);
+    else navigate();
   }, [pluginScreens]);
+
+  const goHome = useCallback(() => {
+    setHomeNonce(n => n + 1);
+    setTab('contacts');
+  }, [setTab]);
 
   useEffect(() => {
     function onPopState() {
@@ -774,7 +815,7 @@ function App({ onLogout, hasPassword }) {
   return html`
     <div class="h-dvh overflow-hidden flex flex-col relative app-safe-area">
       <${InstallPrompt} />
-      <${GearMenu} tab=${tab} onTabChange=${setTab} pluginScreens=${pluginScreens} hasPassword=${hasPassword} onLogout=${onLogout} accountUrl=${config && config.account_url} />
+      <${GearMenu} tab=${tab} onTabChange=${setTab} onHome=${goHome} pluginScreens=${pluginScreens} hasPassword=${hasPassword} onLogout=${onLogout} accountUrl=${config && config.account_url} />
 
       <main class="flex-1 min-h-0 ${tab === 'chat' ? 'overflow-hidden' : 'overflow-auto'} ${tab !== 'contacts' ? 'bg-wa-panel' : ''}">
         ${activePluginScreen
@@ -784,6 +825,8 @@ function App({ onLogout, hasPassword }) {
             </div>`
           : tab === 'intents'
             ? html`<div class="page-wrap intents-page-wrap"><${IntentsManager} onBack=${() => setTab('contacts')} /></div>`
+          : tab === 'intents-standard'
+            ? html`<${IntentsStandardPage} registerNavigation=${registerNavigation} onBack=${() => setTab('contacts')} />`
           : tab === 'tools'
             ? html`<div class="page-wrap max-w-5xl mx-auto p-4">
                 <${PageHeader} title="Tools" onBack=${() => setTab('contacts')} />
@@ -827,7 +870,7 @@ function App({ onLogout, hasPassword }) {
                   />
                 </div>`
               : tab === 'contacts'
-                ? html`<${Contacts} newMessage=${newMessage} chatPresence=${chatPresence} contactInfoUpdated=${contactInfoUpdated} tagsChanged=${tagsChanged} contactTagsUpdated=${contactTagsUpdated} contactAiToggled=${contactAiToggled} messagesRead=${messagesRead} messageStatus=${messageStatus} messageAction=${messageAction} messageReaction=${messageReaction} mediaUpdated=${mediaUpdated} avatarUpdated=${avatarUpdated} groupParticipantsChanged=${groupParticipantsChanged} initialContactId=${initialContactId} initialMessageId=${initialMessageId} wsConnected=${wsConnected} wsResyncNonce=${wsResyncNonce} contactListEvent=${contactListEvent} config=${config} onConfigSave=${save} onUnreadChange=${refreshUnreadCount} />`
+                ? html`<${Contacts} newMessage=${newMessage} chatPresence=${chatPresence} contactInfoUpdated=${contactInfoUpdated} tagsChanged=${tagsChanged} contactTagsUpdated=${contactTagsUpdated} contactAiToggled=${contactAiToggled} messagesRead=${messagesRead} messageStatus=${messageStatus} messageAction=${messageAction} messageReaction=${messageReaction} mediaUpdated=${mediaUpdated} avatarUpdated=${avatarUpdated} groupParticipantsChanged=${groupParticipantsChanged} initialContactId=${initialContactId} initialMessageId=${initialMessageId} wsConnected=${wsConnected} wsResyncNonce=${wsResyncNonce} contactListEvent=${contactListEvent} homeSignal=${homeNonce} config=${config} onConfigSave=${save} onUnreadChange=${refreshUnreadCount} />`
                 : tab === 'costs'
                   ? html`<div class="page-wrap max-w-5xl mx-auto p-4">
                       <${PageHeader} title="Custos de IA" onBack=${() => setTab('contacts')} />
@@ -845,11 +888,13 @@ function App({ onLogout, hasPassword }) {
                         }} />
                         <${Executions} />
                       </div>`
-                    : html`<${Sandbox} />`
+                    : html`<${Sandbox} onBack=${() => setTab('contacts')} />`
         }
       </main>
 
       <${BulkConfirmHost} />
+      <${StorageFullHost} />
+      <${StorageWarnHost} enabled=${!!config && Number(config.disk_limit_gb) > 0} />
 
       ${lowBalance ? html`<${LowBalanceModal}
         balance=${lowBalance.remaining}

@@ -78,6 +78,8 @@ export function Dashboard({ status, qrAvailable, qrVersion, config, saving, onSa
       ` : null}
 
       <${ConfigPanel}
+        connected=${connected}
+        account=${status?.bot_phone}
         config=${config}
         saving=${saving}
         onSave=${onSave}

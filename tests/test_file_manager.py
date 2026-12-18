@@ -447,5 +447,51 @@ check("a document's text loses the label",
 check("empty and missing text are fine", fm.searchable_text("") == "" and fm.searchable_text(None) == "")
 check("brackets the app did not write are kept", fm.searchable_text("pedido [urgente] hoje") == "pedido [urgente] hoje")
 
+section("Space limit (disk_limit_gb)")
+GB = 1024 ** 3
+check("no limit set -> 0", mp.disk_limit_bytes({}) == 0 and mp.disk_limit_bytes({"disk_limit_gb": 0}) == 0)
+check("a limit in GB becomes bytes",
+      mp.disk_limit_bytes({"disk_limit_gb": 1}) == GB and mp.disk_limit_bytes({"disk_limit_gb": 0.5}) == GB // 2)
+check("junk means no limit, never an error",
+      all(mp.disk_limit_bytes({"disk_limit_gb": v}) == 0
+          for v in ("lixo", None, -3, float("nan"), float("inf"), [], {})))
+check("a numeric string is accepted", mp.disk_limit_bytes({"disk_limit_gb": "2"}) == 2 * GB)
+check("nothing is full without a limit", mp.storage_full(10 ** 12, 0) is False)
+check("below the limit is not full", mp.storage_full(GB - 1, GB) is False)
+check("reaching the limit is full (same rule as the red bar)", mp.storage_full(GB, GB) is True)
+check("above the limit is full", mp.storage_full(GB + 1, GB) is True)
+check("the full-disk code and message are stable",
+      mp.STORAGE_FULL_CODE == "storage_full" and "Arquivos" in mp.STORAGE_FULL_MESSAGE)
+
+section("Space limit warning: from 90% of the limit until it is reached")
+LIM = 10 * GB
+check("no limit -> no warning, whatever the use", mp.limit_warning(10 ** 15, 0) is False)
+check("negative limit or use -> no warning", mp.limit_warning(5, -1) is False and mp.limit_warning(-1, LIM) is False)
+check("empty disk -> no warning", mp.limit_warning(0, LIM) is False)
+check("just under 90% -> no warning", mp.limit_warning(LIM * 90 // 100 - 1, LIM) is False)
+check("exactly 90% -> warning", mp.limit_warning(LIM * 90 // 100, LIM) is True)
+check("between 90% and 100% -> warning", mp.limit_warning(LIM * 95 // 100, LIM) is True)
+check("just under the limit -> still a warning", mp.limit_warning(LIM - 1, LIM) is True)
+check("AT the limit there is no warning: the app already acts (red bar, downloads blocked)",
+      mp.limit_warning(LIM, LIM) is False and mp.storage_full(LIM, LIM) is True)
+check("above the limit -> no warning either", mp.limit_warning(LIM + 1, LIM) is False and mp.limit_warning(LIM * 3, LIM) is False)
+check("warning and full never overlap", all(
+    not (mp.limit_warning(u, 10) and mp.storage_full(u, 10)) for u in range(0, 25)))
+check("a 10-byte limit: 9 bytes is exactly 90%", mp.limit_warning(8, 10) is False and mp.limit_warning(9, 10) is True)
+check("junk limit means no limit, never a false alarm",
+      all(mp.limit_warning(10 ** 9, mp.disk_limit_bytes({"disk_limit_gb": v})) is False
+          for v in ("lixo", None, -3, float("nan"), float("inf"), [], {})))
+
+# used_bytes() must be the same number the "Espaço usado" bar shows, and must
+# follow deletions (that is how freeing space unblocks the download).
+usage = m.usage()
+check("used_bytes matches the Espaço usado total", m.used_bytes(max_age=0) == usage["total_bytes"])
+before = m.used_bytes(max_age=0)
+write(media / "5511999990003" / "2026-10-04" / "big.bin", 4000)
+check("a stale listing is reused within max_age", m.used_bytes(max_age=60) == before)
+check("max_age=0 measures the disk right now", m.used_bytes(max_age=0) == before + 4000)
+(media / "5511999990003" / "2026-10-04" / "big.bin").unlink()
+check("deleting a file lowers it again", m.used_bytes(max_age=0) == before)
+
 print(f"\n{'='*60}\n  {passed} passed, {failed} failed\n{'='*60}")
 sys.exit(1 if failed else 0)

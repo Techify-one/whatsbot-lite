@@ -1,6 +1,18 @@
 {
-  "version": "0.3.3",
+  "version": "0.3.6",
   "changelog": [
+    {
+      "version": "0.3.6",
+      "description": "- Novo: importar conversas anteriores do WhatsApp a partir de uma data, em Painel > Sistema > Histórico do WhatsApp (e opcionalmente ao conectar, no assistente inicial)\n- Você escolhe se quer importar só as mensagens ou também tentar baixar áudios, imagens e documentos (PDF, Word, planilhas e outros)\n- A importação é silenciosa: não dispara respostas da IA, não gera notificações e mantém as datas originais; os documentos ficam protegidos e só abrem pela tela Arquivos\n- Aviso: o WhatsApp não informa quais conversas estavam arquivadas, então elas chegam como conversas normais\n- Novo aviso, na tela Arquivos, com a opção \"Não mostrar nas próximas 24h\" quando o espaço está quase no limite"
+    },
+    {
+      "version": "0.3.5",
+      "description": "- Novo aviso quando o espaço de arquivos chega a 90% do limite, antes de os downloads serem bloqueados: ele mostra quanto já foi usado e leva direto para Arquivos\n- Para hospedagens que definem o limite de arquivos por variável de ambiente: o nome agora é WHATSBOT_FILES_LIMIT_GB (o nome antigo, WHATSBOT_DISK_LIMIT_GB, não é mais lido)"
+    },
+    {
+      "version": "0.3.4",
+      "description": "- Os nomes de grupos mudam no painel quando são alterados no WhatsApp, sem perder o histórico\n- Motor do WhatsApp recomendado: GOWA 9.12.0, com recuperação automática no Linux sem AVX2\n- Novo layout opcional de Intenções, com edição em página, filtros, colunas e arquivos que a IA pode enviar\n- Ações em massa pedem confirmação; conversas abertas no filtro de não lidas permanecem na lista, e o menu ganha Tela inicial\n- Opção de responder uma conversa por vez, com intervalo configurável\n- Ao atingir o limite de espaço em Arquivos, o painel pausa downloads até liberar espaço"
+    },
     {
       "version": "0.3.3",
       "description": "- Sandbox refeito como o celular de um cliente: as mensagens entram pelo mesmo webhook do WhatsApp e seguem todas as configurações (IA do sistema, IA da conversa, agrupamento, plugins, download de mídia)\n- Respostas da IA, envios manuais, arquivos, digitando, leitura, reações e apagar para todos chegam ao Sandbox pelo mesmo caminho do WhatsApp, sem sair para o WhatsApp real\n- Mensagens privadas, transcrições e anotações internas não aparecem mais no Sandbox\n- Nova chave IA ligada no Sandbox: testa a IA só nos números simulados, sem ligar para os clientes reais\n- Conversa simulada marcada com a etiqueta SANDBOX no painel\n- Privacidade na tela: mostrar só o primeiro nome ou os 4 últimos dígitos, ou ocultar nomes e números ao gravar vídeo\n- Intenções: a IA da conversa tem só dois estados; a tarefa liga a IA e a desliga ao terminar, e o agente geral responde quando a IA da conversa está ligada"

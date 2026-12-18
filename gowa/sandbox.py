@@ -180,6 +180,12 @@ class SandboxRoutingClient:
                           media_path=self._public_path(file_path), caption=caption or "",
                           file_name=filename or Path(file_path).name)
 
+    def send_video(self, phone: str, video_path: str, caption: str = "") -> dict:
+        if not self.is_sandbox(phone):
+            return self._real.send_video(phone, video_path, caption)
+        return self._sent(phone_of(phone), "media", media_type="video",
+                          media_path=self._public_path(video_path), caption=caption or "")
+
     def send_audio(self, phone: str, audio_path: str) -> dict:
         if not self.is_sandbox(phone):
             return self._real.send_audio(phone, audio_path)

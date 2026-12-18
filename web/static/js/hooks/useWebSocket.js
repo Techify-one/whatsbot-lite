@@ -24,14 +24,18 @@ export function useWebSocket({ onStatus, onQrUpdate, onGowaStatus, onConfigSaved
       message_reaction: onMessageReaction,
       message_media_updated: onMediaUpdated,
       avatar_updated: onAvatarUpdated,
+      history_import_done: onContactListEvent ? () => onContactListEvent({ type: 'history' }) : undefined,
       contact_deleted: onContactListEvent ? (d) => onContactListEvent({ ...d, type: 'deleted' }) : undefined,
       contact_archived: onContactListEvent ? (d) => onContactListEvent({ ...d, type: 'archived' }) : undefined,
       contact_pinned: onContactListEvent ? (d) => onContactListEvent({ ...d, type: 'pinned' }) : undefined,
+      group_names_updated: onContactListEvent ? (d) => onContactListEvent({ ...d, type: 'group_names' }) : undefined,
       group_participants_changed: onGroupParticipantsChanged,
       low_balance: onLowBalance,
       gowa_update_available: onGowaUpdateAvailable,
       gowa_update_progress: onGowaUpdateProgress,
       gowa_update_done: onGowaUpdateDone,
+      // Files changed on disk: the "space almost full" warning (components/StorageWarnModal.js) rechecks the usage.
+      storage_changed: (d) => window.dispatchEvent(new CustomEvent('whatsbot:storage-changed', { detail: d })),
       // Outbound traffic to a number simulated by the Sandbox (gowa/sandbox.py).
       sandbox_event: (d) => window.dispatchEvent(new CustomEvent('whatsbot:sandbox', { detail: d })),
     });

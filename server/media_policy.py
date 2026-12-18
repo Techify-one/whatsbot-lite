@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 import os
 import uuid
 from pathlib import Path
@@ -36,6 +37,49 @@ _MEDIA_TYPE_TO_KIND = {
     "document": "document",
 }
 
+# Answer of "Baixar" when the space limit set in "Arquivos" is reached. The
+# frontend keys the popup on the code; the message stands on its own for any
+# other client of the API.
+STORAGE_FULL_CODE = "storage_full"
+STORAGE_FULL_MESSAGE = (
+    "O download foi bloqueado pelo limite de armazenamento definido em Arquivos. "
+    "Para conseguir baixar e visualizar este arquivo, vá em Arquivos e apague algumas mídias."
+)
+
+def disk_limit_bytes(settings) -> int:
+    """The space limit from ``disk_limit_gb`` in bytes (0 = no limit).
+
+    Junk values (text, NaN, infinity, negatives) mean "no limit": a bad value
+    must never start blocking downloads or break the listing.
+    """
+    try:
+        gb = float(settings.get("disk_limit_gb", 0.0) or 0.0)
+        return int(gb * 1024 ** 3) if math.isfinite(gb) and gb > 0 else 0
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+# The warning popup starts here (percent of the space limit), before the limit blocks downloads.
+LIMIT_WARN_PERCENT = 90
+
+def limit_warning(used_bytes: int, limit_bytes: int) -> bool:
+    """True from 90% of the space limit up to (not including) the limit itself.
+
+    At the limit the app already acts (:func:`storage_full`: the bar is red and
+    downloads are blocked), so the "almost full" warning is only for the stretch
+    before it. Integer arithmetic only, so exactly 90% never wobbles.
+    """
+    if limit_bytes <= 0 or used_bytes < 0 or used_bytes >= limit_bytes:
+        return False
+    return used_bytes * 100 >= limit_bytes * LIMIT_WARN_PERCENT
+
+def storage_full(used_bytes: int, limit_bytes: int) -> bool:
+    """True when a limit is set and the space used has reached it.
+
+    Same rule as the bar in "Arquivos" (it turns red at ``total >= limit``), so
+    what the screen shows and what the app does never disagree.
+    """
+    return limit_bytes > 0 and used_bytes >= limit_bytes
+
 def default_autodownload() -> dict[str, dict[str, bool]]:
     return copy.deepcopy(DEFAULT_AUTODOWNLOAD)
 
@@ -62,10 +106,12 @@ def policy_kind(media_type: str | None) -> str | None:
     return _MEDIA_TYPE_TO_KIND.get(media_type or "")
 
 def should_keep(policy, media_type: str | None, is_group: bool) -> bool:
-    """True when the downloaded file must stay on disk.
+    """True when the settings matrix wants the downloaded file kept.
 
-    Types the matrix does not cover (location, poll, contact...) have no file,
-    so there is nothing to discard and the answer is True.
+    This is the matrix only: a full disk (see :func:`storage_full`) can still
+    drop a file the matrix keeps. Types the matrix does not cover (location,
+    poll, contact...) have no file, so there is nothing to discard and the
+    answer is True.
     """
     kind = policy_kind(media_type)
     if kind is None:
@@ -87,8 +133,13 @@ def is_discardable_path(path: str | None, statics_media_dir: Path, data_dir: Pat
         if not p.is_absolute():
             p = data_dir / p
         root = statics_media_dir.resolve()
-        if p.is_symlink():
+        if '..' in p.parts or statics_media_dir.is_symlink() or p.is_symlink():
             return None
+        for parent in p.parents:
+            if parent == statics_media_dir:
+                break
+            if parent.is_symlink():
+                return None
         resolved = p.resolve()
         if root not in resolved.parents:
             return None

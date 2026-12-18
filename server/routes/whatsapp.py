@@ -46,6 +46,9 @@ def register_routes(app, deps):
 
     @app.post("/api/whatsapp/logout")
     async def logout():
+        active = getattr(app.state, 'history_run', None)
+        if active:
+            active.stop.set()
         await asyncio.to_thread(gowa_client.logout)
         state.qr_data = None
         state.qr_fetched_at = 0

@@ -553,8 +553,9 @@ O mesmo erro sai quando o GOWA novo **sobe e morre** por instrução ilegal (rol
   O compat compilado, a pasta `/srv/gowa-compat`, `WHATSBOT_GOWA_COMPAT_URL` e o `compat_pending` saíram.
 - **Risco conhecido:** é um efeito de como o autor monta a imagem, não uma garantia. Se um dia ele deixar o
   Alpine ou passar a exigir AVX2 lá também, o teste recusa e aparece o aviso; nada quebra.
-- **`GOWA_VERSION` ≥ 9.8** só depois desta release estar nos clientes da hospedagem e testada com WhatsApp
-  real numa CPU sem AVX2: a correção no boot é o que faz a imagem Docker e o `linux_start.sh` funcionarem lá.
+- **`GOWA_VERSION` ≥ 9.8** depende da recuperação no boot, distribuída desde a v0.2.22. Antes de recomendar
+  uma nova versão, valide o boot limpo e uma sessão real numa CPU sem AVX2. O GOWA 9.12.0 passou pelos dois
+  testes via GHCR; o instalador no painel continua disponível para quem tem um binário anterior.
 - `manager.stop()` espera `GOWA_STOP_TIMEOUT_SEC` (10 s) após o SIGTERM, porque com sessão ativa o GOWA
   leva ~6,5 s para sair. Um `TimeoutExpired` depois do SIGKILL é só registrado: antes ele vazava e
   derrubava a atualização com "Erro inesperado".
@@ -739,6 +740,34 @@ estado por polling. Fechar/trocar a tela deve abortar somente o `fetch` do front
 pelo botão continua usando `POST /api/chat/runs/{run_id}/cancel`. Esse estado ativo é por processo: um
 reinício do WhatsBot-Lite encerra tarefas em curso, mas fechar o navegador não.
 
+## Importação nativa do histórico do WhatsApp
+
+É uma operação explícita, oferecida no QR do `/wizard` e em `/painel?aba=sistema#historico-whatsapp`.
+`HistoryImport.js` envia o início do dia local com fuso, número esperado e três opções independentes (áudio,
+imagem, documento). Desmarcadas = nenhuma chamada de download. Não altera `media_autodownload`.
+`server/routes/history_import.py` expõe `POST /api/whatsapp/history-import`, `GET .../status` e
+`POST .../{run_id}/cancel` pela autenticação comum. `server/history_import.py` lê páginas de conversas e
+mensagens da conta atual pelo GOWA, não o banco dele. A partir de 9.4.0, `POST /chat/{jid}/history`
+pede registros anteriores à mensagem mais antiga. Confirma o pedido, não a entrega: reconsultar com
+espera limitada e parar sem avanço. Limite total de duas horas. Sem importação automática na reconexão.
+
+A revisão `0015_history_import` (unida a `0016_intents` em `0017_merge_history`) guarda em `history_import` o dono e a última execução da instalação. A
+reserva transacional por run_id vale entre processos, expira após 180 s sem atualização e não retoma sozinha.
+`db/repositories/history_repo.py` usa `history_account`, `history_jid` e `history_size` nas mensagens importadas.
+Nunca reproduzir webhook ou emitir eventos de mensagens novas. Preservar as datas, não lidas e configuração
+individual. O corte é anterior ao primeiro balão real: em lotes de texto, conferir toda a sequência encerrada
+pelo último ID. Em dúvida, não sobrepor. A reativação automática ignora histórico, mas o contexto futuro da IA não.
+`history_import_done` atualiza a lista e a janela de mensagens sem marcar leitura. A operação continua sem navegador.
+
+`server/history_media.py` compartilha a trava de download com o botão Baixar e reconfere conta e elegibilidade.
+Documentos importados ficam em `statics/{media,operator}/private` com nomes aleatórios. O mount de arquivos
+estáticos nega acesso direto; usar a API de Arquivos com ID opaco, autenticação normal e download com nome seguro.
+O limite da tela Arquivos bloqueia também novos downloads em lote, sem perder texto. Arquivamento só
+é aplicado a conversas novas quando o GOWA informa `archived=true`; se faltar essa informação, a conversa
+pode aparecer na caixa de entrada. Formato sem prévia não impede baixar. Itens `removed` nunca são repostos em lote. O cartão de mídia de saída não
+oferece o botão individual, que só aceita recebidos. Testes offline: `python tests/test_history_import.py`,
+`python tests/test_history_media.py`, `python tests/test_endpoints.py` e `node --test tests/*.test.cjs`.
+
 ## Download automático de mídia e tela Arquivos
 
 O GOWA só tem um liga/desliga geral de auto-download (`--auto-download-media`, sem filtro por tipo nem por
@@ -832,12 +861,64 @@ plugins ficam fora da v1 (entram só no total como "Sistema e dados do app"). Re
   `tests/test_file_manager.py` (período, selector, `searchable_text`) e `tests/test_endpoints.py` ("File manager (filters)");
 - log só com contagens e bytes, nunca nomes de arquivo.
 
-`WHATSBOT_DISK_LIMIT_GB` (env, vazia = sem limite) alimenta a barra de uso e trava o campo na tela; sem a env, o
-usuário define o limite em `disk_limit_gb` pela própria tela. É só informativo: não bloqueia nada.
+`WHATSBOT_FILES_LIMIT_GB` (env, vazia = sem limite) alimenta a barra de uso e trava o campo na tela; sem a env, o
+usuário define o limite em `disk_limit_gb` pela própria tela. Além de alimentar a barra de uso, ele **bloqueia
+mídia nova quando é atingido** (ver abaixo).
+
+- **Nome da env**: é o limite de **ARQUIVOS** (o campo "Limite de Arquivos" do plano), por isso `..._FILES_...`. Até a v0.3.4 chamava-se
+  `WHATSBOT_DISK_LIMIT_GB`, nome que parecia limite de DISCO (o outro limite, que pausa a instância e só existe na infra). **O nome antigo
+  NÃO é mais lido**: uma hospedagem que só defina `WHATSBOT_DISK_LIMIT_GB` fica SEM limite e com o campo livre na tela (sem erro nem aviso).
+  Por isso a hospedagem precisa ter `WHATSBOT_FILES_LIMIT_GB` no compose ANTES de rodar uma imagem com esta mudança. No WhatsBot Cloud o
+  whatsbot-infra grava as DUAS linhas (a antiga só serve a imagens <= v0.3.4, que não leem a nova). "A hospedagem trava o limite?" tem UMA resposta,
+  `config.settings.files_limit_env_locked()` (usada por `GET /api/config`, `GET /api/files/usage` e pelo `PUT /api/config`): não releia a env à mão.
+  A chave de config `disk_limit_gb` NÃO mudou de nome (está salva em todo banco e no pacote de Importar/Exportar).
+
+**Limite de espaço bloqueia o download.** "Atingido" = `used >= limit` (`media_policy.storage_full`), a MESMA regra que
+deixa a barra vermelha, e `used` é o "Espaço usado" da tela (`FileManager.used_bytes` = arquivos recebidos + enviados
++ "sistema"). `media_policy.disk_limit_bytes` é a única leitura do limite (valor lixo/NaN/negativo = sem limite, nunca
+bloqueia). Sem limite nada disso roda: nenhuma varredura extra.
+
+- **Mídia que chega** (`webhook._should_discard`, agora `async`): além da matriz, `_storage_full_now` manda descartar. É o
+  MESMO caminho do descarte da matriz (arquivo some em `_finalize_discards` depois da IA, `media_state='discarded'`,
+  placeholder "não baixado", `media_will_discard: true` para plugins), então a IA ainda descreve/transcreve e nada de
+  texto se perde. A medição roda em `asyncio.to_thread` e aceita a listagem em cache de até 5 s (`max_age`): o
+  webhook roda para toda mídia e não pode varrer o disco a cada uma. Falha ao medir = NÃO descarta (nunca perder mídia
+  por erro). Só entra mídia com arquivo regular dentro de `statics/media` (mesma guarda de sempre); mídia do operador
+  (`is_from_me`) continua fora da política.
+- **Botão Baixar** (`POST .../download-media`): com o espaço cheio responde **409** `{error_code: "storage_full", error}`
+  ANTES de chamar o GOWA. Aqui mede o disco agora (`used_bytes(0)`, sem cache), porque quem acabou de apagar arquivos
+  não pode ouvir "cheio" por um número velho. Mensagem que já tem o arquivo (`already`) responde antes da checagem: não
+  precisa de espaço. O frontend decide pelo `error_code`, nunca pelo texto: `MediaPlaceholder` abre o popup
+  `StorageFullModal` (host único na raiz do `app.js`, lógica em `utils/storageFull.js`) com "Ir para Arquivos".
+- Apagar em Arquivos já invalida o cache (`FileManager.delete`), então liberar espaço destrava o Baixar na hora e as
+  próximas mídias voltam a ser guardadas.
+- Testes: "Media blocked by the space limit" em `tests/test_endpoints.py`, "Space limit" em `tests/test_file_manager.py` e
+  `node --test tests/storage-full.test.cjs`.
+
+**Aviso de espaço quase no limite (90%).** O MESMO limite (`disk_limit_gb`) tem um aviso ANTES de bloquear: de **90% do limite até
+ele ser atingido** o app abre um popup em qualquer tela. É só aviso (nada é bloqueado ou apagado); no limite quem age é o bloqueio acima.
+
+- **Regra** (`media_policy.limit_warning`, só inteiros): `True` quando `used*100 >= limit*90` **e** `used < limit`; sem limite, lixo/negativo ou
+  `used >= limit` = `False`. Aviso e `storage_full` **nunca coincidem** (em `used == limit` já é o bloqueio, a barra vermelha). `used` é o
+  mesmo "Espaço usado" da tela (`total_bytes`); nada extra é medido.
+- **API**: `GET /api/files/usage` devolve `limit_warning` (bool) pronto; o frontend não recalcula a regra.
+- **Frontend**: lógica pura em [storageWarn.js](web/static/js/utils/storageWarn.js) (textos; a caixa **"Não mostrar nas próximas 24h"** grava 24 h em `localStorage`
+  `whatsbot_storage_warn_snoozed_until`. **Sem a caixa marcada**, "Agora não"/"Ir para Arquivos"/× só fecham o popup nesta carga da
+  página (`closedNow`), então ele volta ao abrir ou atualizar, igual ao `LowBalanceModal`) e popup global [StorageWarnModal.js](web/static/js/components/StorageWarnModal.js)
+  (`StorageWarnHost`, montado UMA vez no `app.js`, ao lado do `StorageFullHost`). **Sem limite (`config.disk_limit_gb` = 0) o host não faz
+  request nem agenda timer.** Com limite consulta `/api/files/usage` ao abrir, a cada 30 min e no WS `storage_changed` (o `useWebSocket` o
+  repassa como o evento `whatsbot:storage-changed`). Quem define o limite pela própria tela Arquivos dispara `whatsbot:storage-limit-saved`
+  (`LimitEditor`), para o aviso valer na hora sem recarregar a página (a config do `app.js` só carrega uma vez). Na rota `/arquivos` o popup
+  não abre: a barra de uso já mostra o quanto falta.
+- **O limite de disco do plano (pausa da instância) NÃO existe no Lite.** O WhatsBot Cloud tem um segundo limite, de DISCO, que a infra
+  (whatsbot-infra) confere uma vez por dia e que **pausa a instância**; ele vive só na infra e o app não o lê, não o mostra e não o avisa.
+  Não crie env, config ou tela para ele aqui.
+- Testes: "Space limit warning" em `tests/test_file_manager.py`, "File manager (API)" em `tests/test_endpoints.py` e
+  `node --test tests/storage-warn.test.cjs`.
 
 | Método | Endpoint | Descrição |
 |--------|----------|-----------|
-| GET | `/api/files/usage` | Totais (recebidos, enviados, "sistema") + limite/percentual; `?refresh=true` ignora o cache de 30 s |
+| GET | `/api/files/usage` | Totais (recebidos, enviados, "sistema") + limite/percentual + `limit_warning` (bool: de 90% do limite até ele ser atingido); `?refresh=true` ignora o cache de 30 s |
 | GET | `/api/files/conversations?q=&limit=` | Sugestões do campo **Conversa**: contatos/grupos que `q` nomeia (mesma regra de `contact_repo.search_ids`), cada um com `id`, `phone`, `name`, `is_group` e `avatar_v`. Só leitura; máx. 20 |
 | GET | `/api/files?root=&path=&flat=&sort=&order=&kind=&orphans=&q=&conversation=&contact_id=&chat_type=&date_from=&date_to=&offset=&limit=` | Lista paginada; `root` ∈ `received`/`sent`; `orphans=true` = sem mensagem; `q` busca no nome mostrado e no texto da mensagem (legenda, transcrição, descrição); `conversation` = nome/número/grupo (texto livre: pega todo contato que combina); `contact_id` = `contacts.id` exato escolhido nas sugestões e **vence** `conversation`; `chat_type` ∈ `individual`/`group`; `date_from`/`date_to` em segundos epoch (`date_to` exclusivo) sobre o mesmo `mtime` mostrado |
 | GET | `/api/files/{id}/preview` | Serve o arquivo (`?download=true` força download) |
@@ -893,6 +974,19 @@ Leia antes de mexer. As regras que quebram segurança se ignoradas:
 ## Fotos de perfil (avatars)
 
 [server/avatars.py](server/avatars.py) cacheia as fotos de perfil em disco em `statics/avatars/<phone>.jpg` (servidas pelo mount estático). Como o WhatsApp não emite evento de "foto mudou", a atualização é por re-fetch do GOWA (ao abrir a conversa e numa varredura periódica de fundo — `AVATAR_REFRESH_INTERVAL = 1800s` em [server/background.py](server/background.py)), sobrescrevendo o arquivo só quando os bytes diferem. O frontend faz cache-bust pelo mtime (`avatar_v`); uma mudança dispara o WS `avatar_updated` `{phone, v}` pra atualizar ao vivo sem reload.
+
+## Nomes de grupos
+
+Os nomes são sincronizados em [server/group_names.py](server/group_names.py). A partir do GOWA 9.8, o
+webhook `group.info` (`payload.chat_id`, `payload.name`) sinaliza a troca. O app confirma o nome em
+`GET /group/info` em vez de gravar o texto do webhook não autenticado. Ao abrir um grupo, a mesma consulta
+atualiza o nome e verifica a permissão de envio. `GET /user/my/groups` sincroniza em lote na conexão e
+aproximadamente a cada minuto, inclusive no GOWA 9.6, que não envia o evento. `/chats` pode estar desatualizado.
+
+Somente conversas já conhecidas são atualizadas (inclusive as arquivadas). Nome vazio, descrição (`Topic`),
+grupo ausente do catálogo limitado pelo WhatsApp ou falha de consulta não substituem o nome salvo. O WS
+`group_names_updated` (`{names: {"<jid>": "<nome>"}}`) atualiza a lista e o cabeçalho sem registrar mensagem,
+alterar não lidas ou mudar a posição da conversa.
 
 ## @menções em grupos
 
@@ -1374,7 +1468,7 @@ python -c "import uvicorn; from server.dev import app; uvicorn.run(app, host='12
 - GOWA usa `stdout=subprocess.DEVNULL` — NUNCA usar `subprocess.PIPE` sem consumir, causa deadlock no Windows
 - Config auto-salva no shutdown do server (lifespan) e na primeira execução (`Settings.load`)
 - Frontend vendorizado: libs JS em `web/static/vendor/` — sem dependência de CDN em runtime
-- **Permissão de envio em grupo**: a abertura de um grupo consulta o GOWA (`can_bot_send_in_group`) com cache de 60 s e timeout de 4 s, em paralelo com o banco; se o GOWA demorar ou falhar, vale o valor já salvo. O webhook continua atualizando o valor a cada mensagem do grupo
+- **Permissão de envio em grupo**: a abertura de um grupo reutiliza a consulta de nome (`/group/info`), com cache de 15 s e timeout de 4 s, em paralelo com o banco. Se o GOWA demorar ou falhar, vale o valor salvo. A entrada de mensagens do grupo continua atualizando a permissão.
 - **Sockets fantasma no Windows**: ao reiniciar frequentemente, portas podem ficar presas em LISTENING com PIDs inexistentes. Use porta alternativa ou reinicie o PC
 - **`windows_start.bat` mata processos**: o bat já executa `taskkill` para gowa.exe e uvicorn.exe antes de iniciar. No Linux, o `linux_start.sh` faz `pkill -f bin/gowa` no fim de cada iteração do loop pra liberar a porta antes de relançar; pra parar manualmente, `pkill -f "uvicorn server.dev"` + `pkill -f bin/gowa`
 - **GOWA `/chats` limit máximo**: `GET /chats?limit=N` retorna HTTP 400 para valores acima de ~200. Usar `limit=100` como máximo seguro

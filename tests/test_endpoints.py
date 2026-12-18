@@ -176,6 +176,29 @@ check("POST /api/auth/login (no pw set) -> 400", r.status_code == 400)
 # ═══════════════════════════════════════════════════════════════════
 #  3. Config
 # ═══════════════════════════════════════════════════════════════════
+section("History import")
+_history = '/api/whatsapp/history-import'
+mock_gowa_client.history_account.return_value = '5511999990001'
+_history_request = {'expected_account':'5511999990001', 'start_at':'2025-01-01T00:00:00-03:00'}
+check('History: status scoped to account', client.get(_history + '/status').json()['data']['account'] == '5511999990001')
+for key, invalid in [('start_at', '2020-01-01'), ('start_at', '2999-01-01T00:00:00Z'), ('include_audio', 1),
+                     ('include_documents', 'yes'), ('path', '/tmp')]:
+    check('History: reject ' + key, client.post(_history, json={**_history_request, key: invalid}).status_code == 400)
+check('History: stale account', client.post(_history, json={**_history_request, 'expected_account':'123456'}).status_code == 409)
+with TestClient(app) as hc:
+    mock_gowa_client.history_page.return_value = []
+    started = hc.post(_history, json=_history_request)
+    check('History: start', started.status_code == 202)
+    rid = started.json()['data']['run_id']
+    check('History: conflict', hc.post(_history, json=_history_request).status_code == 409)
+    check('History: wrong run', hc.post(_history + '/unknown/cancel').status_code == 409)
+    check('History: cancel', hc.post(_history + '/' + rid + '/cancel').status_code == 200)
+    for _ in range(50):
+        if hc.get(_history + '/status').json()['data']['run']['status'] == 'cancelled':
+            break
+        time.sleep(0.02)
+    check('History: cancel persisted', hc.get(_history + '/status').json()['data']['run']['status'] == 'cancelled')
+
 section("Config")
 
 r = client.get("/api/config")
@@ -1011,7 +1034,8 @@ check("POST /sandbox/clear (no phone) -> 400", r.status_code == 400)
 # ═══════════════════════════════════════════════════════════════════
 section("Frontend SPA Routes")
 
-for path in ["/", "/painel", "/sandbox", "/costs", "/arquivos"]:
+for path in ["/", "/painel", "/sandbox", "/costs", "/arquivos", "/intents", "/intents/padrao",
+             "/intents/padrao?vista=tasks", "/intents/padrao/novo/edit", "/intents/padrao/agendar_reuniao/edit"]:
     r = client.get(path)
     check(f"GET {path} -> 200", r.status_code == 200)
 
@@ -1451,6 +1475,9 @@ check("POST /auth/login (wrong) -> 401", r.status_code == 401)
 r = client.get("/api/config")
 check("GET /api/config (no auth) -> 401", r.status_code == 401)
 
+check('History: auth required', client.get(_history + '/status').status_code == 401
+      and client.post(_history, json=_history_request).status_code == 401
+      and client.post(_history + '/unknown/cancel').status_code == 401)
 # API endpoint with auth
 r = client.get("/api/config", headers={"Authorization": f"Bearer {token}"})
 check("GET /api/config (with auth) -> 200", r.status_code == 200)
@@ -1671,6 +1698,84 @@ mock_gowa_client.download_media = MagicMock(return_value=_fresh_download("restor
 r = client.post(f"/api/contacts/{_grp}/messages/pol_g_vid/download-media")
 check("group media can be downloaded too", r.status_code == 200)
 
+section("Media blocked by the space limit (Arquivos)")
+# A limit of 1e-9 GB is 1 byte: the app is always "full". Everything the matrix
+# would keep must then be dropped, and Baixar must refuse before touching GOWA.
+_GB = 1024 ** 3
+client.put("/api/config", json={"media_autodownload": {"image": {"group": True, "individual": True}}})
+client.put("/api/config", json={"disk_limit_gb": 0})
+_p = _media_file("g_full_off.jpg")
+_group_media("full_off", "image", _p)
+check("no limit: an image the matrix keeps stays on disk", (PROJECT_ROOT / _p).exists())
+check("no limit: the message keeps its path",
+      bool((_msg_row(_grp, "full_off") or {}).get("media_path")))
+
+client.put("/api/config", json={"disk_limit_gb": 1000})
+_p = _media_file("g_full_roomy.jpg")
+_group_media("full_roomy", "image", _p)
+check("plenty of room: the image stays on disk", (PROJECT_ROOT / _p).exists())
+
+client.put("/api/config", json={"disk_limit_gb": 1e-9})
+client.get("/api/files/usage?refresh=true")
+_p = _media_file("g_full_img.jpg")
+_group_media("full_img", "image", _p)
+_row = _msg_row(_grp, "full_img")
+check("space limit reached: an image the matrix keeps is dropped", not (PROJECT_ROOT / _p).exists())
+check("space limit reached: shown as 'não baixado' (same state as the matrix)",
+      _row is not None and _row.get("media_state") == "discarded" and not _row.get("media_path")
+      and _row.get("media_type") == "image")
+_p = _media_file("g_full_aud.ogg")
+_group_media("full_aud", "audio", _p)
+check("space limit reached: audio is dropped too",
+      not (PROJECT_ROOT / _p).exists()
+      and (_msg_row(_grp, "full_aud") or {}).get("media_state") == "discarded")
+_row = _msg_row(_grp, "full_aud")
+check("space limit reached: the message itself is still saved", _row is not None and _row.get("role") == "user")
+
+# Baixar: blocked with a code the screen turns into a popup, and GOWA is not asked.
+mock_gowa_client.download_media = MagicMock(return_value=_fresh_download("never_used"))
+r = client.post(f"/api/contacts/{_grp}/messages/full_img/download-media")
+_body = r.json()
+check("Baixar with the space full -> 409 storage_full",
+      r.status_code == 409 and _body.get("error_code") == "storage_full", r.text[:200])
+check("the message tells to open Arquivos and delete media",
+      "Arquivos" in _body.get("error", "") and "apague" in _body.get("error", ""))
+check("GOWA is not asked to download", not mock_gowa_client.download_media.called)
+_row = _msg_row(_grp, "full_img")
+check("the message is left as it was", _row is not None and _row.get("media_state") == "discarded")
+(_media_root / _GOWA_DL_DIR / "never_used").unlink(missing_ok=True)
+
+# Freeing space is enough to unblock: set the limit to exactly what is used
+# now (full), then delete a file and try again.
+_filler = _test_dir / "filler.bin"
+_filler.write_bytes(b"f" * 5000)
+_used = client.get("/api/files/usage?refresh=true").json()["data"]["total_bytes"]
+client.put("/api/config", json={"disk_limit_gb": _used / _GB})
+mock_gowa_client.download_media = MagicMock(return_value={
+    "file_path": "storages/whatsbot.db", "filename": "x", "file_size": 1})
+r = client.post(f"/api/contacts/{_grp}/messages/full_img/download-media")
+check("used == limit counts as full (the bar turns red at the same point)",
+      r.status_code == 409 and not mock_gowa_client.download_media.called, r.text[:200])
+_filler.unlink()
+r = client.post(f"/api/contacts/{_grp}/messages/full_img/download-media")
+check("after freeing space the request reaches GOWA again (no stale 'full')",
+      r.status_code != 409 and mock_gowa_client.download_media.called, r.text[:200])
+
+# A message that already has its file never needs room: no popup for it.
+_ind_row = _msg_row(_ind, "pol_i_img")
+check("(setup) a message with its file exists", bool(_ind_row and _ind_row.get("media_path")))
+client.put("/api/config", json={"disk_limit_gb": 1e-9})
+r = client.post(f"/api/contacts/{_ind}/messages/pol_i_img/download-media")
+check("a file already on disk is answered even with the space full",
+      r.status_code == 200 and r.json()["data"].get("already") is True, r.text[:200])
+
+client.put("/api/config", json={"disk_limit_gb": 0})
+mock_gowa_client.download_media = MagicMock(return_value={
+    "file_path": "storages/whatsbot.db", "filename": "x", "file_size": 1})
+r = client.post(f"/api/contacts/{_grp}/messages/full_img/download-media")
+check("no limit: Baixar never answers storage_full", r.status_code != 409, r.text[:200])
+client.put("/api/config", json={"media_autodownload": {}})
+
 section("File manager (API)")
 r = client.get("/api/files/usage")
 check("GET /api/files/usage -> 200", r.status_code == 200)
@@ -1681,6 +1786,78 @@ check("usage without limit has no percent", _u["limit_bytes"] == 0 and _u["perce
 client.put("/api/config", json={"disk_limit_gb": 1})
 _u = client.get("/api/files/usage?refresh=true").json()["data"]
 check("usage with a limit reports percent", _u["limit_bytes"] == 1024 ** 3 and _u["percent"] is not None)
+client.put("/api/config", json={"disk_limit_gb": 0})
+check("no limit: no warning", client.get("/api/files/usage?refresh=true").json()["data"]["limit_warning"] is False)
+
+# Hosting sets the files limit by env: WHATSBOT_FILES_LIMIT_GB. The former name (WHATSBOT_DISK_LIMIT_GB, which read as a
+# DISK limit) is NOT read anymore: a host that still sets only it leaves the field free (no limit), never a wrong limit.
+def _usage_cfg():
+    return (client.get("/api/files/usage?refresh=true").json()["data"], client.get("/api/config").json()["data"])
+
+for _name in ("WHATSBOT_FILES_LIMIT_GB", "WHATSBOT_DISK_LIMIT_GB"):
+    os.environ.pop(_name, None)
+_u, _c = _usage_cfg()
+check("no env: the files limit is free to edit", _u["limit_locked"] is False and _c["disk_limit_locked"] is False)
+try:
+    os.environ["WHATSBOT_FILES_LIMIT_GB"] = "7"
+    _u, _c = _usage_cfg()
+    check("WHATSBOT_FILES_LIMIT_GB sets the limit and locks the field",
+          _u["limit_bytes"] == 7 * 1024 ** 3 and _u["limit_locked"] is True
+          and _c["disk_limit_gb"] == 7 and _c["disk_limit_locked"] is True)
+    client.put("/api/config", json={"disk_limit_gb": 99})
+    check("the panel cannot override the hosting limit", _usage_cfg()[1]["disk_limit_gb"] == 7)
+
+    os.environ["WHATSBOT_FILES_LIMIT_GB"] = ""
+    _u, _c = _usage_cfg()
+    check("empty means no env: the field is free again", _u["limit_locked"] is False and _c["disk_limit_locked"] is False)
+    os.environ["WHATSBOT_FILES_LIMIT_GB"] = "lixo"
+    _u, _c = _usage_cfg()
+    check("junk in the env means no limit, never a false alarm", _u["limit_bytes"] == 0 and _u["limit_warning"] is False)
+    del os.environ["WHATSBOT_FILES_LIMIT_GB"]
+
+    os.environ["WHATSBOT_DISK_LIMIT_GB"] = "3"        # the former name: composes written before the rename
+    _u, _c = _usage_cfg()
+    check("the former WHATSBOT_DISK_LIMIT_GB is NOT read: no limit, field still free",
+          _u["limit_bytes"] == 0 and _u["limit_locked"] is False and _u["limit_warning"] is False
+          and _c["disk_limit_gb"] == 0 and _c["disk_limit_locked"] is False)
+    client.put("/api/config", json={"disk_limit_gb": 4})
+    check("with only the former name set, the panel can still define the limit", _usage_cfg()[1]["disk_limit_gb"] == 4)
+    client.put("/api/config", json={"disk_limit_gb": 0})
+
+    os.environ["WHATSBOT_FILES_LIMIT_GB"] = "7"
+    _u, _c = _usage_cfg()
+    check("both set: only the new name counts", _u["limit_bytes"] == 7 * 1024 ** 3 and _c["disk_limit_gb"] == 7)
+finally:
+    for _name in ("WHATSBOT_FILES_LIMIT_GB", "WHATSBOT_DISK_LIMIT_GB"):
+        os.environ.pop(_name, None)
+client.put("/api/config", json={"disk_limit_gb": 0})
+_u, _c = _usage_cfg()
+check("env removed: back to free and unlimited",
+      _u["limit_bytes"] == 0 and _u["limit_locked"] is False and _c["disk_limit_gb"] == 0 and _c["disk_limit_locked"] is False)
+
+# "Almost full" warning: the same limit that blocks downloads, from 90% of it (the popup keys on limit_warning).
+# Limits are derived from the measured use, so the result never depends on how much data the machine has.
+_total = client.get("/api/files/usage?refresh=true").json()["data"]["total_bytes"]
+client.put("/api/config", json={"disk_limit_gb": _total * 10 / 1024 ** 3})      # ~10% used
+check("far from the limit there is no warning",
+      client.get("/api/files/usage").json()["data"]["limit_warning"] is False)
+client.put("/api/config", json={"disk_limit_gb": _total / 0.5 / 1024 ** 3})     # 50% used
+_u = client.get("/api/files/usage").json()["data"]
+check("50% of the limit: no warning", _u["limit_warning"] is False and 49 <= _u["percent"] <= 51)
+client.put("/api/config", json={"disk_limit_gb": _total / 0.95 / 1024 ** 3})    # ~95% used
+_u = client.get("/api/files/usage").json()["data"]
+check("~95% of the limit: warning on, nothing blocked yet",
+      _u["limit_warning"] is True and 94 <= _u["percent"] <= 96 and _u["total_bytes"] < _u["limit_bytes"])
+client.put("/api/config", json={"disk_limit_gb": _total / 1024 ** 3})            # exactly at the limit
+_u = client.get("/api/files/usage").json()["data"]
+check("AT the limit the warning gives way to the real block (bar red, downloads blocked)",
+      _u["limit_warning"] is False and _u["total_bytes"] >= _u["limit_bytes"])
+client.put("/api/config", json={"disk_limit_gb": _total / 1.2 / 1024 ** 3})      # 120% used
+check("above the limit: no warning",
+      client.get("/api/files/usage").json()["data"]["limit_warning"] is False)
+check("the app has no separate hosting/plan disk limit (that one lives only in the infrastructure)",
+      "pause_limit_bytes" not in _u and "pause_level" not in _u
+      and "disk_pause_limit_gb" not in client.get("/api/config").json()["data"])
 client.put("/api/config", json={"disk_limit_gb": 0})
 
 r = client.get("/api/files?root=received&flat=true&sort=size&order=desc&limit=500")

@@ -79,6 +79,7 @@ _HELP_LINK_RULES = (
     (re.compile(r"(?:esconder|ocultar|esconde|oculta|n[ãa]o mostrar|mascarar)\w* (?:o |os )?(?:nomes?|n[úu]meros?|telefones?)|privacidade na tela|gravar v[íi]deo", re.I), "/painel?aba=agente#privacy", "privacidade na tela"),
     (re.compile(r"modelo.*decis|classificador|decisions|detec[çc][ãa]o.*inten|a[çc][õo]es por inten", re.I), "/painel?aba=modelos-midia#intent-model", "modelo de decisão para intenções"),
     (re.compile(r"inten[çc][ãõ](?:o|es)|assistido", re.I), "/intents", "intenções assistidas"),
+    (re.compile(r"\bimport(?:ar|o|a[çc][ãa]o)\b.{0,40}(?:hist[óo]rico|conversas|mensagens)|hist[óo]rico (?:antigo |anterior )?(?:do|de) whatsapp|(?:trazer|recuperar|puxar) (?:o |as )?(?:hist[óo]rico|conversas antigas|mensagens antigas)", re.I), "/painel?aba=sistema#historico-whatsapp", "importação de histórico"),
     (re.compile(r"religar (?:a )?ia|reativar (?:a )?ia|ia (?:volt|ligar|religa)\w* (?:sozinha|autom[áa]tic)|ligar (?:a )?ia (?:de novo|automatic)", re.I), "/painel?aba=agente#ai-reactivation", "religar a IA automaticamente"),
     (re.compile(r"prompt|instru(?:ç|c)ões? do agente|personalidade|comportamento da ia", re.I), "/painel?aba=agente#prompt", "instruções do agente"),
     (re.compile(r"importar|exportar|importa[çc][ãa]o|exporta[çc][ãa]o|backup|migrar (?:os )?(?:dados|conversas|contatos)|levar (?:as )?(?:conversas|configura)|pacote", re.I), "/painel?aba=sistema#import-export", "importar e exportar"),

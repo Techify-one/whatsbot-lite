@@ -70,6 +70,12 @@ def delete(key: str) -> int:
         result = conn.execute(sa_delete(config).where(config.c.key == key))
     return result.rowcount or 0
 
+
+def keys_with_prefix(prefix: str) -> list[str]:
+    with get_engine().connect() as conn:
+        return list(conn.scalars(select(config.c.key).where(config.c.key.startswith(prefix, autoescape=True))))
+
+
 def delete_prefix(prefix: str) -> int:
     """Delete every config key starting with ``prefix``. Returns row count."""
     with get_engine().begin() as conn:

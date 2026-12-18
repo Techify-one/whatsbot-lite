@@ -2,7 +2,9 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { authHeaders } from '../services/api.js';
-import { editorIntent, normalizeIntent, availableTools, intentId } from '../utils/intentsLogic.js';
+import { editorIntent, normalizeIntent, availableTools, intentId, mentionText, renameMentions, unknownMentions } from '../utils/intentsLogic.js';
+import { IntentAttachments } from './IntentAttachments.js';
+import { MentionTextarea } from './MentionTextarea.js';
 const html = htm.bind(h);
 
 function Help({text}) {
@@ -35,7 +37,7 @@ export function IntentEditor({initial,tools,busy,error:serverError,onSave,onCanc
     const previous=document.activeElement, overflow=document.body.style.overflow;
     document.body.style.overflow='hidden';formRef.current?.querySelector('textarea')?.focus();
     function keyboard(e) {
-      if(e.key==='Escape' && !busyRef.current){e.preventDefault();cancelRef.current();}
+      if(e.key==='Escape' && !e.defaultPrevented && !busyRef.current){e.preventDefault();cancelRef.current();}
       if(e.key!=='Tab')return;
       const nodes=[...formRef.current.querySelectorAll('button,input,textarea,select,summary,a[href]')].filter(el=>!el.disabled && el.getClientRects().length);
       const first=nodes[0],last=nodes[nodes.length-1];
@@ -46,10 +48,40 @@ export function IntentEditor({initial,tools,busy,error:serverError,onSave,onCanc
     return()=>{document.body.style.overflow=overflow;document.removeEventListener('keydown',keyboard);previous?.focus();};
   },[]);
   const change=(key,value)=>setDraft(d=>({...d,[key]:value}));
+  const instructionKey=draft.action_type==='text'?'response_text':'instructions';
+  // "Citar" inserts "@Nome" at the last caret position in the instructions (end when unknown).
+  const caret=useRef(null);
+  function cite(name) {
+    const current=String(draft[instructionKey] || '');
+    const at=caret.current===null?current.length:Math.min(caret.current,current.length);
+    const before=current.slice(0,at), after=current.slice(at);
+    const text=(before && !/\s$/.test(before)?' ':'')+mentionText(name)+(after && !/^[\s.,;:!?)]/.test(after)?' ':'');
+    change(instructionKey,before+text+after);
+    caret.current=before.length+text.length;
+  }
+  // Renaming a file rewrites its @mentions, so the instructions keep pointing to it.
+  function changeAttachments(items) {
+    setDraft(d=>{
+      const previous=d.attachments || [];
+      let response_text=d.response_text, instructions=d.instructions;
+      for(const item of items){
+        const old=previous.find(p=>p.id===item.id);
+        if(old && old.name!==item.name){
+          response_text=renameMentions(response_text,previous,old.name,item.name);
+          instructions=renameMentions(instructions,previous,old.name,item.name);
+        }
+      }
+      return {...d,attachments:items,response_text,instructions};
+    });
+  }
+  const instructionsText=String(draft[instructionKey] || '');
+  const strayMentions=(draft.attachments || []).length || instructionsText.includes('@')?unknownMentions(instructionsText,draft.attachments || []):[];
+  const mentionHint='Digite @ para citar um arquivo anexado.';
   const selected=draft.tools || [];
   const plugins=[...new Set(tools.filter(t=>t.plugin_id && t.available!==false).map(t=>t.plugin_id))];
   if(draft.action_plugin_id && !plugins.includes(draft.action_plugin_id))plugins.push(draft.action_plugin_id);
   function changeAction(type) {
+    caret.current=null;
     setDraft(d=>({...d,action_type:type,tools:[],tool_parameters:{},required_capabilities:[],action_plugin_id:null}));
   }
   function save(e) {
@@ -70,8 +102,10 @@ export function IntentEditor({initial,tools,busy,error:serverError,onSave,onCanc
       <div class="ie-main-grid">
         <section class="ie-trigger"><${Field} label="Nome na lista (opcional)" value=${draft.name} onChange=${v=>change('name',v)} maxlength="120" placeholder="Ex.: Agendar reunião" /><h3>Quando reconhecer</h3><${Field} label="O que a pessoa pede?" value=${draft.description} onChange=${v=>change('description',v)} multiline rows="4" required maxlength="3000" placeholder="Ex.: A pessoa quer marcar uma reunião comigo." /></section>
         <section class="ie-action"><h3>Como responder</h3><div class="ie-action-picker" role="group" aria-label="Tipo de resposta">${[['text','Instruções'],['tool','Ferramenta'],['plugin','Plugin']].map(([type,label])=>html`<button key=${type} type="button" class=${'ie-action-option '+(draft.action_type===type?'is-selected':'')} aria-pressed=${draft.action_type===type} onClick=${()=>changeAction(type)}><${Icon} type=${type} /><span>${label}</span></button>`)}</div>
-          ${draft.action_type==='text'?html`<${Field} label="Instruções do que deve ser feito" value=${draft.response_text} onChange=${v=>change('response_text',v)} multiline rows="5" required maxlength="6000" placeholder="Ex.: ofereça três horários de teste, peça o e-mail e confirme a opção escolhida." />`:draft.action_type==='plugin'?html`<label class="ie-field"><span>Plugin</span><select class="wa-field ie-input" required value=${draft.action_plugin_id || ''} onChange=${e=>{setDraft(d=>({...d,action_plugin_id:e.target.value,tools:tools.filter(t=>t.plugin_id===e.target.value && t.available!==false).map(t=>t.name),tool_parameters:{}}));}}><option value="">Selecione um plugin</option>${plugins.map(id=>html`<option value=${id}>${id}${!tools.some(t=>t.plugin_id===id && t.available!==false)?' — indisponível':''}</option>`)}</select></label>${!plugins.length?html`<div class="ie-empty"><${Icon} type="plugin" /><span>Nenhum plugin com ferramentas ativo.</span><a href="/plugins" target="_blank" rel="noopener noreferrer">Gerenciar plugins</a></div>`:draft.action_plugin_id && html`<p class="ie-caption">${tools.filter(t=>t.plugin_id===draft.action_plugin_id && t.available!==false).map(t=>t.label || t.name).join(', ') || 'Plugin indisponível.'}</p>`}`:html`<div class="ie-tool-list" aria-label="Escolher ferramentas">${availableTools(tools,selected).map(tool=>html`<label class="ie-tool-option" key=${tool.name}><input type="checkbox" checked=${selected.includes(tool.name)} disabled=${tool.available===false && !selected.includes(tool.name)} onChange=${e=>change('tools',e.target.checked?[...selected,tool.name]:selected.filter(n=>n!==tool.name))} /><span>${tool.label || tool.name}<small>${tool.plugin_id || 'Sistema'}${tool.available===false?' — indisponível':''}</small></span></label>`)}${!tools.length && html`<div class="ie-empty"><${Icon} type="tool" /><span>Nenhuma ferramenta disponível.</span><a href="/plugins" target="_blank" rel="noopener noreferrer">Ativar um plugin</a></div>`}</div>`}
-          ${draft.action_type!=='text' && html`<${Field} label="Instruções para a tarefa (opcional)" value=${draft.instructions} onChange=${v=>change('instructions',v)} multiline rows="3" placeholder="Ex.: confirme data e horário, agende e envie a confirmação." />`}
+          ${draft.action_type==='text'?html`<${MentionTextarea} label="Instruções do que deve ser feito" value=${draft.response_text} onChange=${v=>change('response_text',v)} items=${draft.attachments || []} onCaret=${at=>{caret.current=at;}} rows="5" required maxlength="6000" placeholder="Ex.: ofereça três horários de teste, peça o e-mail e confirme a opção escolhida. Se pedirem o cardápio, envie @Cardápio." />`:draft.action_type==='plugin'?html`<label class="ie-field"><span>Plugin</span><select class="wa-field ie-input" required value=${draft.action_plugin_id || ''} onChange=${e=>{setDraft(d=>({...d,action_plugin_id:e.target.value,tools:tools.filter(t=>t.plugin_id===e.target.value && t.available!==false).map(t=>t.name),tool_parameters:{}}));}}><option value="">Selecione um plugin</option>${plugins.map(id=>html`<option value=${id}>${id}${!tools.some(t=>t.plugin_id===id && t.available!==false)?' — indisponível':''}</option>`)}</select></label>${!plugins.length?html`<div class="ie-empty"><${Icon} type="plugin" /><span>Nenhum plugin com ferramentas ativo.</span><a href="/plugins" target="_blank" rel="noopener noreferrer">Gerenciar plugins</a></div>`:draft.action_plugin_id && html`<p class="ie-caption">${tools.filter(t=>t.plugin_id===draft.action_plugin_id && t.available!==false).map(t=>t.label || t.name).join(', ') || 'Plugin indisponível.'}</p>`}`:html`<div class="ie-tool-list" aria-label="Escolher ferramentas">${availableTools(tools,selected).map(tool=>html`<label class="ie-tool-option" key=${tool.name}><input type="checkbox" checked=${selected.includes(tool.name)} disabled=${tool.available===false && !selected.includes(tool.name)} onChange=${e=>change('tools',e.target.checked?[...selected,tool.name]:selected.filter(n=>n!==tool.name))} /><span>${tool.label || tool.name}<small>${tool.plugin_id || 'Sistema'}${tool.available===false?' — indisponível':''}</small></span></label>`)}${!tools.length && html`<div class="ie-empty"><${Icon} type="tool" /><span>Nenhuma ferramenta disponível.</span><a href="/plugins" target="_blank" rel="noopener noreferrer">Ativar um plugin</a></div>`}</div>`}
+          ${draft.action_type!=='text' && html`<${MentionTextarea} label="Instruções para a tarefa (opcional)" value=${draft.instructions} onChange=${v=>change('instructions',v)} items=${draft.attachments || []} onCaret=${at=>{caret.current=at;}} rows="3" placeholder="Ex.: confirme data e horário, agende e envie a confirmação." />`}
+          <p class="ie-caption mt-caption">${mentionHint}${strayMentions.length?html` <span class="ia-warn">${strayMentions.map(w=>'@'+w).join(', ')} não ${strayMentions.length>1?'correspondem':'corresponde'} a nenhum arquivo anexado e não será enviado.</span>`:''}</p>
+          <${IntentAttachments} items=${draft.attachments || []} disabled=${busy} onChange=${changeAttachments} onCite=${cite} />
         </section>
       </div>
       <section class="ie-essential" aria-label="Permissões e início"><h3>Permissões e início</h3><div class="ie-options-grid"><div class="ie-stack"><label class="ie-field"><span>Quem pode usar?</span><select class="wa-field ie-input" value=${draft.allow_all_contacts?'all':'selected'} onChange=${e=>change('allow_all_contacts',e.target.value==='all')}><option value="selected">Somente contatos autorizados</option><option value="all">Todos os contatos individuais</option></select></label>${!draft.allow_all_contacts && html`<${Field} label="Contatos autorizados (um número por linha)" value=${draft.contacts} onChange=${v=>change('contacts',v)} multiline rows="3" placeholder="5511999999999" />`}</div><div class="ie-stack"><label class="ie-field"><span>Ao reconhecer o pedido</span><select class="wa-field ie-input" value=${draft.policy} onChange=${e=>change('policy',e.target.value)}><option value="automatic">Iniciar automaticamente</option><option value="contact_confirmation">Pedir confirmação ao contato</option><option value="owner_approval">Pedir minha aprovação</option><option value="deny">Não executar</option></select></label><p class="ie-caption">Ações que alteram dados exigem sua aprovação dos detalhes.</p></div></div></section>

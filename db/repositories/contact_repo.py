@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy import update as sa_update
 
 from db.engine import get_engine
+from db.upsert import upsert_ignore
 from db.tables import contact_tags, contacts, observations, tags, unread_msg_ids
 from db.textmatch import fold as _fold, match_snippet as _match_snippet
 
@@ -44,33 +45,15 @@ def get_or_create(phone: str, default_ai_enabled: bool = True) -> dict:
         if row is not None:
             return _row_to_dict(row)
         now = time.time()
-        result = conn.execute(sa_insert(contacts).values(
-            phone=phone,
-            ai_enabled=1 if default_ai_enabled else 0,
+        # A backfill can create this chat between the first lookup and the webhook.
+        conn.execute(upsert_ignore(contacts, dict(
+            phone=phone, ai_enabled=int(default_ai_enabled),
             ai_disabled_at=None if default_ai_enabled else now,
-            created_at=now,
-            updated_at=now,
-        ))
-        new_id = result.inserted_primary_key[0]
-    return {
-        "id": new_id,
-        "phone": phone,
-        "name": "",
-        "email": "",
-        "profession": "",
-        "company": "",
-        "address": "",
-        "ai_enabled": default_ai_enabled,
-        "is_group": False,
-        "group_name": "",
-        "is_archived": False,
-        "archived_by_app": False,
-        "can_send": True,
-        "unread_count": 0,
-        "unread_ai_count": 0,
-        "created_at": now,
-        "updated_at": now,
-    }
+            created_at=now, updated_at=now,
+        ), ["phone"]))
+        return _row_to_dict(conn.execute(
+            select(contacts).where(contacts.c.phone == phone)
+        ).mappings().one())
 
 
 def delete(contact_id: int) -> None:
@@ -118,7 +101,7 @@ def ai_disabled_for_reactivation(include_groups_archived: bool,
 
     skipped = sorted({v for p in (exclude_phones or []) if p for v in _br_phone_variants(p)})
 
-    human = ("m.contact_id = c.id AND (m.role = 'user' "
+    human = ("m.contact_id = c.id AND m.history_account IS NULL AND (m.role = 'user' "
              "OR (m.role = 'assistant' AND m.status = 'operator'))")
     scope = "" if include_groups_archived else "AND c.is_group = 0 AND c.is_archived = 0"
     if skipped:
@@ -249,6 +232,31 @@ def update(contact_id: int, **fields) -> None:
     fields["updated_at"] = time.time()
     with get_engine().begin() as conn:
         conn.execute(sa_update(contacts).where(contacts.c.id == contact_id).values(**fields))
+
+
+def group_names() -> dict[str, str]:
+    """Stored names by group JID, including archived chats and old untyped rows."""
+    with get_engine().connect() as conn:
+        rows = conn.execute(select(contacts.c.phone, contacts.c.group_name)
+                            .where(contacts.c.phone.endswith("@g.us"))).all()
+    return dict(rows)
+
+
+def update_group_names(changes: dict[str, tuple[str, str]]) -> dict[str, str]:
+    """Update only existing groups whose names still match the pre-fetch snapshot.
+
+    Metadata is not conversation activity: don't change ordering, unread counts,
+    or messages. A slow snapshot must not undo a newer lookup of the same group.
+    """
+    updated: dict[str, str] = {}
+    with get_engine().begin() as conn:
+        for phone, (previous, name) in changes.items():
+            result = conn.execute(sa_update(contacts).where(
+                contacts.c.phone == phone, contacts.c.group_name == previous,
+            ).values(group_name=name, is_group=1))
+            if result.rowcount:
+                updated[phone] = name
+    return updated
 
 
 def increment_unread(contact_id: int, msg_id: str | None = None) -> None:
@@ -455,8 +463,7 @@ def list_contacts(q: str = "", archived: bool = False) -> list[dict]:
     from sqlalchemy import text as sql_text
 
     # Single SQL statement — easier to read than building it via Core.
-    # Only standard SQL (MAX, GROUP BY, INNER JOIN, LEFT JOIN, COALESCE),
-    # works in both SQLite and Postgres unchanged.
+    # The ID breaks ties when a history batch contains multiple messages in one second.
     sql = sql_text("""
         SELECT c.*,
                lm.content   AS last_msg_content,
@@ -467,16 +474,11 @@ def list_contacts(q: str = "", archived: bool = False) -> list[dict]:
                lm.msg_id    AS last_msg_id,
                (SELECT COUNT(*) FROM messages WHERE contact_id = c.id) AS msg_count
         FROM contacts c
-        LEFT JOIN (
-            SELECT m1.contact_id, m1.content, m1.role, m1.ts, m1.media_type, m1.status, m1.msg_id
-            FROM messages m1
-            INNER JOIN (
-                SELECT contact_id, MAX(ts) AS max_ts
-                FROM messages
-                WHERE role NOT IN ('transcription', 'system_notice')
-                GROUP BY contact_id
-            ) m2 ON m1.contact_id = m2.contact_id AND m1.ts = m2.max_ts
-        ) lm ON lm.contact_id = c.id
+        LEFT JOIN messages lm ON lm.id = (
+            SELECT m.id FROM messages m WHERE m.contact_id = c.id
+            AND m.role NOT IN ('transcription', 'system_notice')
+            ORDER BY m.ts DESC, m.id DESC LIMIT 1
+        )
         WHERE c.is_archived = :archived
         ORDER BY c.is_pinned DESC, COALESCE(lm.ts, c.updated_at) DESC
     """)
