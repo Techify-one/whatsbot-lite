@@ -1,4 +1,5 @@
 import { h } from 'preact';
+import { useState, useRef, useLayoutEffect } from 'preact/hooks';
 import htm from 'htm';
 import { formatBubbleTime } from './utils.js';
 import { CARD_VARIANTS, collapsedPreview, toolCallName } from '../../services/messageView.js';
@@ -67,43 +68,104 @@ export function SystemMessageCard({ message: m, fmt, collapsed = true, onToggleC
   `;
 }
 
-// ── Chamadas de ferramenta seguidas, lado a lado ─────────────────
+// ── Chamadas de ferramenta seguidas: uma linha só ────────────────
 //
-// Botões pequenos (só o nome da ferramenta) no lado direito, junto das respostas da
-// IA, com as cores neutras do tema. Nome comprido é cortado; o completo está na dica
-// do mouse e no detalhe. Embaixo há UM quadro de detalhe por grupo: clicar em outro
-// botão troca o conteúdo dele. O quadro fica fora da linha dos botões para eles não
-// mudarem de lugar. Controlado: o container é dono de `openKey`.
-// `items`: [{ message, key }].
+// O grupo inteiro vira UM chip centralizado ("Chamada de tools · N"). O clique abre
+// uma janelinha FLUTUANTE com a lista na vertical; clicar numa ferramenta mostra o
+// detalhe dela ali dentro (um por vez). Nada disso ocupa espaço na conversa, então as
+// mensagens não descem. Uma chamada sozinha já abre no detalhe.
+// `items`: [{ message, key }]. `openKey` (o detalhe aberto) é do container, que também
+// o preenche no salto da busca: nesse caso a janelinha abre sozinha.
 export function ToolCallGroup({ items, openKey = null, fmt, onToggle }) {
-  const current = (items.find((it) => it.key === openKey) || {}).message;
+  const ref = useRef(null);
+  const [listOpen, setListOpen] = useState(false);
+  const [place, setPlace] = useState(null);
+  const shown = listOpen || openKey != null;
+  const close = () => { setListOpen(false); if (openKey != null) onToggle(openKey); };
+  const closeRef = useRef(close);
+  closeRef.current = close;
+
+  // Presa ao chip e dentro da tela: abre para o lado com mais espaço e acompanha a
+  // rolagem. O lado depende só do chip, para a janelinha não pular ao abrir um detalhe.
+  useLayoutEffect(() => {
+    if (!shown) return undefined;
+    const update = () => {
+      if (!ref.current) return;
+      const chip = ref.current.getBoundingClientRect();
+      const [vw, vh, margin] = [window.innerWidth, window.innerHeight, 8];
+      const width = Math.min(380, vw - 2 * margin);
+      const left = Math.min(Math.max(margin, chip.left + chip.width / 2 - width / 2), vw - width - margin);
+      const below = vh - chip.bottom - 4 - margin;
+      const above = chip.top - 4 - margin;
+      const down = below >= 320 || below >= above;
+      const maxHeight = Math.max(120, Math.min(400, down ? below : above));
+      const side = down ? `top:${Math.min(chip.bottom + 4, vh - margin - maxHeight)}px` : `bottom:${Math.min(vh - chip.top + 4, vh - margin - maxHeight)}px`;
+      setPlace(`left:${left}px; width:${width}px; max-height:${maxHeight}px; ${side};`);
+    };
+    const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) closeRef.current(); };
+    // Na captura e com preventDefault: o Esc fecha só a janelinha, não a conversa.
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeRef.current(); } };
+    update();
+    document.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('scroll', update, true);
+      window.removeEventListener('resize', update);
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [shown]);
+
+  const openList = () => {
+    setListOpen(true);
+    if (items.length === 1 && openKey == null) onToggle(items[0].key);
+  };
   return html`
-    <div class="flex flex-col items-end gap-[4px] mt-[6px]">
-      <div class="wa-card-body max-w-[65%] min-w-0 flex flex-wrap justify-end gap-[4px]">
-        ${items.map(({ message: m, key }) => {
-          const open = key === openKey;
-          const name = toolCallName(m.content);
-          return html`
-          <button key=${key} type="button" data-mid=${m._id}
-            aria-expanded=${open ? 'true' : 'false'}
-            title=${name}
-            onClick=${() => onToggle(key)}
-            class="max-w-[180px] min-w-0 rounded-[6px] px-[8px] py-[3px] text-[12px] leading-[16px] cursor-pointer flex items-center gap-[5px] border bg-wa-panel hover:bg-wa-hover ${open ? 'border-wa-teal text-wa-teal' : 'border-wa-border text-wa-secondary'}">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 opacity-70"><path d=${iconPath('tool')}></path></svg>
-            <span class="truncate min-w-0">${name}</span>
-          </button>`;
-        })}
+    <div class="flex justify-center mt-[4px]">
+      <div ref=${ref} class="relative max-w-full">
+        <button type="button" aria-haspopup="dialog" aria-expanded=${shown ? 'true' : 'false'}
+          onClick=${shown ? close : openList}
+          class="rounded-[7.5px] px-[10px] py-[4px] text-[12px] leading-[16px] cursor-pointer flex items-center gap-1"
+          style=${CARD_VARIANTS.tool_call.style}>
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 opacity-80"><path d=${iconPath('tool')}></path></svg>
+          <span class="font-semibold opacity-90">Chamada de tools</span>
+          <span class="opacity-80">· ${items.length}</span>
+          <span class="shrink-0 opacity-70 ml-[2px]" aria-hidden="true">${shown ? '▾' : '▸'}</span>
+        </button>
+        <!-- Âncoras do salto da busca: uma por mensagem, por cima do chip. -->
+        ${items.map(({ message: m, key }) => html`<span key=${key} data-mid=${m._id} class="absolute inset-0 rounded-[7.5px] pointer-events-none"></span>`)}
+        ${shown && place ? html`
+          <div role="dialog" aria-label="Chamadas de tools"
+            class="fixed z-[60] flex flex-col rounded-[10px] shadow-lg text-[12.5px] leading-[17px]"
+            style=${`${CARD_VARIANTS.tool_call.style} ${place}`}>
+            <div class="flex items-center gap-2 px-[12px] pt-[7px] pb-[5px] text-[11px] font-semibold shrink-0">
+              <span class="opacity-80">Chamada de tools · ${items.length}</span>
+              <button type="button" aria-label="Fechar" title="Fechar" onClick=${close}
+                class="ml-auto px-[6px] text-[16px] leading-[18px] cursor-pointer opacity-80 hover:opacity-100">×</button>
+            </div>
+            <div class="min-h-0 overflow-y-auto overscroll-contain px-[6px] pb-[6px]">
+              ${items.map(({ message: m, key }) => {
+                const open = key === openKey;
+                return html`
+                <div key=${key} class="rounded-[6px] ${open ? 'bg-black/20' : ''}">
+                  <button type="button" aria-expanded=${open ? 'true' : 'false'}
+                    onClick=${() => { setListOpen(true); onToggle(key); }}
+                    class="w-full text-left rounded-[6px] px-[6px] py-[5px] cursor-pointer flex items-start gap-2 hover:bg-black/20">
+                    <span class="shrink-0 opacity-70" aria-hidden="true">${open ? '▾' : '▸'}</span>
+                    <span class="min-w-0 flex-1 break-words">${toolCallName(m.content)}</span>
+                    <span class="shrink-0 text-[10px] opacity-60">${formatBubbleTime(m.ts)}</span>
+                  </button>
+                  ${open ? html`
+                    <div class="px-[22px] pb-[7px] text-[12px] leading-[17px]">
+                      <div class="whitespace-pre-wrap break-words" dangerouslySetInnerHTML=${{ __html: fmt(m.content) }}></div>
+                    </div>` : null}
+                </div>`;
+              })}
+            </div>
+          </div>` : null}
       </div>
-      ${current ? html`
-        <div class="wa-card-body max-w-[65%] min-w-0 rounded-[7.5px] px-[10px] pt-[6px] pb-[8px] border border-wa-border bg-wa-panel text-wa-text text-[12.5px] leading-[17px]">
-          <div class="flex items-center gap-[12px] mb-[3px] text-[11px] leading-[16px] text-wa-secondary">
-            <span class="truncate min-w-0">${formatBubbleTime(current.ts)}</span>
-            <button type="button" aria-label="Fechar detalhes" title="Fechar" onClick=${() => onToggle(openKey)}
-              class="ml-auto shrink-0 px-[4px] text-[14px] leading-[16px] cursor-pointer hover:text-wa-text">×</button>
-          </div>
-          <div class="max-h-[260px] overflow-y-auto whitespace-pre-wrap break-words" key=${openKey}
-            dangerouslySetInnerHTML=${{ __html: fmt(current.content) }}></div>
-        </div>` : null}
     </div>
   `;
 }

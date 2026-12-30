@@ -91,7 +91,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
     return next;
   });
   useEffect(() => { setExpandedCards(new Set()); }, [phone]);
-  // Chamadas de ferramenta seguidas ficam lado a lado, numa linha só.
+  // Chamadas de ferramenta seguidas viram um chip só, com a lista numa janelinha.
   const toolGroups = useMemo(() => groupToolCalls(messages, isSameDay), [messages]);
   const chatRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -1130,7 +1130,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
               const isSystemNotice = m.role === 'system_notice';
               const isSystem = m.role === 'system';
               const isToolCall = m.role === 'tool_call';
-              // Já desenhada na linha da primeira chamada do grupo.
+              // Já incluída no chip da primeira chamada do grupo.
               if (toolGroups.members.has(i)) return null;
               const isError = m.role === 'error';
               const isFirst = i === 0 || messages[i - 1].role !== m.role;
@@ -1177,7 +1177,7 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
               }
 
               if (isToolCall) {
-                // Consecutive tool calls sit side by side; tap one to see its details.
+                // Consecutive tool calls share one chip; tap it to list them in a popup.
                 const items = toolGroups.byStart.get(i).map((j) => ({ message: messages[j], key: cardStateKey(messages[j], j) }));
                 const keys = items.map((it) => it.key);
                 return [dateSeparator, html`<${ToolCallGroup} key=${`tools:${keys[0]}`}
