@@ -65,3 +65,40 @@ test('isAiContentLabel recognises the AI labels only', async () => {
     assert.equal(isAiContentLabel('descrição da imagem'), true);
     assert.equal(isAiContentLabel('Maria Silva'), false);
 });
+
+test('toolCallName: só o nome, sem emoji nem detalhe', async () => {
+    const {toolCallName} = await load();
+    assert.equal(toolCallName('🔧 ativar_skill\nnome: x'), 'ativar_skill');
+    assert.equal(toolCallName('🔎 recomendar_cursos · diagnóstico · ok · 12 ms'), 'recomendar_cursos');
+    assert.equal(toolCallName(`🔧 ${'x'.repeat(90)}`), 'x'.repeat(90));
+    assert.equal(toolCallName(''), 'ferramenta');
+    assert.equal(toolCallName(null), 'ferramenta');
+});
+
+test('groupToolCalls: junta as seguidas, na ordem, e quebra em outra mensagem ou outro dia', async () => {
+    const {groupToolCalls} = await load();
+    const sameDay = (a, b) => Math.floor(a / 100) === Math.floor(b / 100);
+    const t = (ts) => ({ role: 'tool_call', ts });
+    const msgs = [{ role: 'user', ts: 1 }, t(2), t(3), t(4), { role: 'transcription', ts: 5 },
+                  t(6), t(101), t(102)];
+    const g = groupToolCalls(msgs, sameDay);
+    assert.deepEqual([...g.byStart], [[1, [1, 2, 3]], [5, [5]], [6, [6, 7]]]);
+    assert.deepEqual([...g.members], [2, 3, 7]);
+    assert.equal(groupToolCalls(null, sameDay).byStart.size, 0);
+});
+
+test('chamadas de ferramenta: só uma aberta por grupo, sem mexer nos outros grupos', async () => {
+    const {openToolCallKey, toggleToolCall} = await load();
+    const keys = ['a', 'b', 'c'];
+    let s = toggleToolCall(new Set(['nota']), keys, 'a');
+    assert.equal(openToolCallKey(s, keys), 'a');
+    s = toggleToolCall(s, keys, 'c');
+    assert.deepEqual([...s], ['nota', 'c']);
+    s = toggleToolCall(s, keys, 'c');
+    assert.deepEqual([...s], ['nota']);
+    assert.equal(openToolCallKey(s, keys), null);
+    // O salto da busca só acrescenta a chave: vale a última, e fechar limpa o grupo.
+    s = new Set(['c', 'a']);
+    assert.equal(openToolCallKey(s, keys), 'a');
+    assert.equal(toggleToolCall(s, keys, 'a').size, 0);
+});
