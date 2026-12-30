@@ -71,13 +71,14 @@ export function SystemMessageCard({ message: m, fmt, collapsed = true, onToggleC
 // ── Chamadas de ferramenta seguidas: uma linha só ────────────────
 //
 // O grupo inteiro vira UM chip centralizado ("Chamada de tools · N"). O clique abre
-// uma janelinha FLUTUANTE com a lista na vertical; clicar numa ferramenta mostra o
+// uma janela FLUTUANTE, no centro da conversa, com a lista na vertical; clicar numa ferramenta mostra o
 // detalhe dela ali dentro (um por vez). Nada disso ocupa espaço na conversa, então as
 // mensagens não descem. Uma chamada sozinha já abre no detalhe.
 // `items`: [{ message, key }]. `openKey` (o detalhe aberto) é do container, que também
 // o preenche no salto da busca: nesse caso a janelinha abre sozinha.
 export function ToolCallGroup({ items, openKey = null, fmt, onToggle }) {
   const ref = useRef(null);
+  const listRef = useRef(null);
   const [listOpen, setListOpen] = useState(false);
   const [place, setPlace] = useState(null);
   const shown = listOpen || openKey != null;
@@ -85,38 +86,45 @@ export function ToolCallGroup({ items, openKey = null, fmt, onToggle }) {
   const closeRef = useRef(close);
   closeRef.current = close;
 
-  // Presa ao chip e dentro da tela: abre para o lado com mais espaço e acompanha a
-  // rolagem. O lado depende só do chip, para a janelinha não pular ao abrir um detalhe.
+  // No CENTRO da área de mensagens, usando quase toda a altura dela: cabe bem mais do
+  // que presa ao chip, e o lugar não depende de onde o chip está na tela.
   useLayoutEffect(() => {
     if (!shown) return undefined;
     const update = () => {
-      if (!ref.current) return;
-      const chip = ref.current.getBoundingClientRect();
-      const [vw, vh, margin] = [window.innerWidth, window.innerHeight, 8];
-      const width = Math.min(380, vw - 2 * margin);
-      const left = Math.min(Math.max(margin, chip.left + chip.width / 2 - width / 2), vw - width - margin);
-      const below = vh - chip.bottom - 4 - margin;
-      const above = chip.top - 4 - margin;
-      const down = below >= 320 || below >= above;
-      const maxHeight = Math.max(120, Math.min(400, down ? below : above));
-      const side = down ? `top:${Math.min(chip.bottom + 4, vh - margin - maxHeight)}px` : `bottom:${Math.min(vh - chip.top + 4, vh - margin - maxHeight)}px`;
-      setPlace(`left:${left}px; width:${width}px; max-height:${maxHeight}px; ${side};`);
+      const thread = ref.current && ref.current.closest('.wa-thread');
+      if (!thread) return;
+      const area = thread.getBoundingClientRect();
+      const margin = 12;
+      setPlace(`left:${area.left + area.width / 2}px; top:${area.top + area.height / 2}px; transform:translate(-50%, -50%); `
+        + `width:${Math.min(760, area.width - 2 * margin)}px; max-height:${area.height - 2 * margin}px;`);
     };
     const onDown = (e) => { if (ref.current && !ref.current.contains(e.target)) closeRef.current(); };
     // Na captura e com preventDefault: o Esc fecha só a janelinha, não a conversa.
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); closeRef.current(); } };
     update();
-    document.addEventListener('scroll', update, true);
+    // A área muda de tamanho sem a janela mudar: resposta com várias linhas, menu lateral.
+    const thread = ref.current && ref.current.closest('.wa-thread');
+    const watcher = new ResizeObserver(update);
+    if (thread) watcher.observe(thread);
     window.addEventListener('resize', update);
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey, true);
     return () => {
-      document.removeEventListener('scroll', update, true);
+      watcher.disconnect();
       window.removeEventListener('resize', update);
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey, true);
     };
   }, [shown]);
+
+  // Detalhe que não coube: sobe a lista até a ferramenta aberta ficar no topo.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const item = list && list.querySelector('[data-open]');
+    if (!item) return;
+    const [box, row] = [list.getBoundingClientRect(), item.getBoundingClientRect()];
+    if (row.bottom > box.bottom || row.top < box.top) list.scrollTop += row.top - box.top;
+  }, [openKey, place]);
 
   const openList = () => {
     setListOpen(true);
@@ -139,17 +147,17 @@ export function ToolCallGroup({ items, openKey = null, fmt, onToggle }) {
         ${shown && place ? html`
           <div role="dialog" aria-label="Chamadas de tools"
             class="fixed z-[60] flex flex-col rounded-[10px] shadow-lg text-[12.5px] leading-[17px]"
-            style=${`${CARD_VARIANTS.tool_call.style} ${place}`}>
+            style=${`${CARD_VARIANTS.tool_call.style} color-scheme:dark; ${place}`}>
             <div class="flex items-center gap-2 px-[12px] pt-[7px] pb-[5px] text-[11px] font-semibold shrink-0">
               <span class="opacity-80">Chamada de tools · ${items.length}</span>
               <button type="button" aria-label="Fechar" title="Fechar" onClick=${close}
                 class="ml-auto px-[6px] text-[16px] leading-[18px] cursor-pointer opacity-80 hover:opacity-100">×</button>
             </div>
-            <div class="min-h-0 overflow-y-auto overscroll-contain px-[6px] pb-[6px]">
+            <div ref=${listRef} class="min-h-0 overflow-y-auto overscroll-contain px-[6px] pb-[6px]">
               ${items.map(({ message: m, key }) => {
                 const open = key === openKey;
                 return html`
-                <div key=${key} class="rounded-[6px] ${open ? 'bg-black/20' : ''}">
+                <div key=${key} data-open=${open ? '' : null} class="rounded-[6px] ${open ? 'bg-black/20' : ''}">
                   <button type="button" aria-expanded=${open ? 'true' : 'false'}
                     onClick=${() => { setListOpen(true); onToggle(key); }}
                     class="w-full text-left rounded-[6px] px-[6px] py-[5px] cursor-pointer flex items-start gap-2 hover:bg-black/20">
