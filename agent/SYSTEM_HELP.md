@@ -36,6 +36,10 @@ O horário continua visível nas mensagens com mídia, sem precisar abrir o arqu
 
 [Abrir conversas]({{base_url}}/)
 
+### Ferramentas usadas pela IA na conversa
+
+Quando a IA usa ferramentas durante o atendimento, elas aparecem na [conversa]({{base_url}}/) como botões pequenos, lado a lado, na ordem em que aconteceram e só com o nome da ferramenta. Clique em um botão para ver os detalhes daquela chamada; clique de novo para fechar. Esses botões aparecem só no painel: o cliente não os recebe.
+
 ### Contatos e localizações compartilhados
 
 Nas [conversas do WhatsApp]({{base_url}}/), os contatos compartilhados aparecem em cartões com nome e telefone, em vez de um texto entre colchetes. Clique em **Conversar** para abrir o atendimento desse número. Se ele ainda não estiver cadastrado, aparece o mesmo aviso de segurança usado ao iniciar uma conversa nova; compartilhar um contato não cria um atendimento automaticamente. Números de outros países usam **Abrir no WhatsApp**. Quando a mensagem não traz telefone, o cartão informa isso e não oferece um botão de conversa. Cartões antigos que guardaram apenas os nomes de vários contatos continuam sem os telefones.

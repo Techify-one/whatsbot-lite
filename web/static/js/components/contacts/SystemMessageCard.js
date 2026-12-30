@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import htm from 'htm';
 import { formatBubbleTime } from './utils.js';
-import { CARD_VARIANTS, collapsedPreview } from '../../services/messageView.js';
+import { CARD_VARIANTS, collapsedPreview, toolCallName } from '../../services/messageView.js';
 
 const html = htm.bind(h);
 
@@ -64,5 +64,34 @@ export function SystemMessageCard({ message: m, fmt, collapsed = true, onToggleC
         </span>
       </div>
     </div>
+  `;
+}
+
+// ── Chamadas de ferramenta seguidas, lado a lado ─────────────────
+//
+// Uma linha de botões pequenos (só o nome da ferramenta) que quebra quando não
+// cabe. Os detalhes de cada chamada ABERTA vêm logo abaixo da linha, para os
+// botões não mudarem de lugar. Controlado: o container é dono do que está aberto.
+// `items`: [{ message, key, open }]. O `data-mid` fica no botão enquanto a chamada
+// está fechada e passa para o cartão quando ela abre (nunca em dois lugares).
+export function ToolCallGroup({ items, fmt, onToggle }) {
+  return html`
+    <div class="wa-card flex justify-center mt-[4px]">
+      <div class="wa-card-body max-w-[75%] min-w-0 flex flex-wrap justify-center gap-1">
+        ${items.map(({ message: m, key, open }) => html`
+          <button key=${key} type="button" data-mid=${open ? null : m._id}
+            aria-expanded=${open ? 'true' : 'false'}
+            title=${m.content || ''}
+            onClick=${() => onToggle(key)}
+            class="max-w-full min-w-0 rounded-[7.5px] px-[10px] py-[4px] text-[12px] leading-[16px] cursor-pointer flex items-center gap-1"
+            style=${`${CARD_VARIANTS.tool_call.style}${open ? ' box-shadow: 0 0 0 1px #fbbf24;' : ''}`}>
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 opacity-80"><path d=${iconPath('tool')}></path></svg>
+            <span class="truncate min-w-0">${toolCallName(m.content)}</span>
+          </button>`)}
+      </div>
+    </div>
+    ${items.filter((it) => it.open).map(({ message: m, key }) => html`
+      <${SystemMessageCard} key=${`open:${key}`} message=${m} fmt=${fmt}
+        collapsed=${false} onToggleCollapse=${() => onToggle(key)} />`)}
   `;
 }

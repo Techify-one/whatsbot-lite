@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { sendMessage, retrySend, sendImage, sendAudio, sendDocument, sendPresence, sendPrivateMessage, getGroupMembers, deleteMessage, reactToMessage, generateImprovement, authHeaders } from '../../services/api.js';
 import { SendIcon, BackArrowIcon, DefaultAvatar, GroupAvatar, EmojiIcon, AttachIcon, MicIcon, SingleCheckIcon, DoubleCheckIcon, ClockIcon, FailedIcon, RetryIcon, StopIcon } from './icons.js';
@@ -15,9 +15,9 @@ import { isProtectedMedia, downloadProtected } from './historyMedia.js';
 import { MessageContextMenu, CopyIcon, TrashIcon, ReplyIcon, ImproveIcon, copyToClipboard } from './MessageContextMenu.js';
 import { EmojiPicker } from './EmojiPicker.js';
 import { Slot } from '../../plugins/slots.js';
-import { SystemMessageCard } from './SystemMessageCard.js';
+import { SystemMessageCard, ToolCallGroup } from './SystemMessageCard.js';
 import { DEFAULT_PRIVACY, contactLabels, groupTitle, memberLabel } from '../../utils/privacy.js';
-import { CARD_VARIANTS, cardStateKey, mediaCaptionOf, isAiContentLabel } from '../../services/messageView.js';
+import { CARD_VARIANTS, cardStateKey, groupToolCalls, mediaCaptionOf, isAiContentLabel } from '../../services/messageView.js';
 
 const html = htm.bind(h);
 
@@ -91,6 +91,8 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
     return next;
   });
   useEffect(() => { setExpandedCards(new Set()); }, [phone]);
+  // Chamadas de ferramenta seguidas ficam lado a lado, numa linha só.
+  const toolGroups = useMemo(() => groupToolCalls(messages, isSameDay), [messages]);
   const chatRef = useRef(null);
   const fileInputRef = useRef(null);
   const docInputRef = useRef(null);
@@ -1128,6 +1130,8 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
               const isSystemNotice = m.role === 'system_notice';
               const isSystem = m.role === 'system';
               const isToolCall = m.role === 'tool_call';
+              // Já desenhada na linha da primeira chamada do grupo.
+              if (toolGroups.members.has(i)) return null;
               const isError = m.role === 'error';
               const isFirst = i === 0 || messages[i - 1].role !== m.role;
 
@@ -1172,7 +1176,17 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
                 `];
               }
 
-              if (isTranscription || isToolCall) {
+              if (isToolCall) {
+                // Consecutive tool calls sit side by side; tap one to see its details.
+                const items = toolGroups.byStart.get(i).map((j) => {
+                  const key = cardStateKey(messages[j], j);
+                  return { message: messages[j], key, open: expandedCards.has(key) };
+                });
+                return [dateSeparator, html`<${ToolCallGroup} key=${`tools:${items[0].key}`}
+                  items=${items} fmt=${fmt} onToggle=${toggleCard} />`];
+              }
+
+              if (isTranscription) {
                 // Minimized chip by default (same as whatsbot-pro); tap to expand.
                 const cardKey = cardStateKey(m, i);
                 return [dateSeparator, html`

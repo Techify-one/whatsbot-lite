@@ -40,6 +40,49 @@ export function collapsedPreview(role, content, { maxLen = 70 } = {}) {
 }
 
 /**
+ * Só o NOME da ferramenta, para o botão resumido: a primeira linha do card
+ * ("🔧 nome", ou "🔎 nome · detalhe" nos cards de plugin) sem o emoji e sem o que
+ * vem depois do " · ". Nome comprido é cortado pelo CSS, não aqui.
+ *
+ * @param {string|null|undefined} content
+ * @returns {string}
+ */
+export function toolCallName(content) {
+  const line = collapsedPreview('tool_call', content, { maxLen: Infinity });
+  return line.replace(/^[^\p{L}\p{N}_]+/u, '').split(' · ')[0].trim() || 'ferramenta';
+}
+
+/**
+ * Agrupa as chamadas de ferramenta SEGUIDAS, na ordem da conversa: cada grupo vira
+ * uma linha de botões. Outra mensagem no meio, ou a troca de dia (que ganha um
+ * separador de data), começa um grupo novo. Uma chamada sozinha é um grupo de um.
+ *
+ * @param {Array<object>|null} messages
+ * @param {(a: number, b: number) => boolean} isSameDay
+ * @returns {{byStart: Map<number, number[]>, members: Set<number>}} `byStart`:
+ *   índice da primeira → índices do grupo; `members`: as demais, já desenhadas
+ *   na linha da primeira.
+ */
+export function groupToolCalls(messages, isSameDay) {
+  const byStart = new Map();
+  const members = new Set();
+  let current = null;
+  (messages || []).forEach((m, i) => {
+    if (!m || m.role !== 'tool_call') { current = null; return; }
+    const prevTs = current ? messages[i - 1].ts : null;
+    const newDay = m.ts && (!prevTs || !isSameDay(prevTs, m.ts));
+    if (current && !newDay) {
+      current.push(i);
+      members.add(i);
+    } else {
+      current = [i];
+      byStart.set(i, current);
+    }
+  });
+  return { byStart, members };
+}
+
+/**
  * Stable key for the expanded-cards Set. The thread is keyed by index and older
  * history is prepended, so state must follow the message, not the position.
  * Precedence: `_id` → `msg_id` → `role:ts` → index (degraded fallback).
