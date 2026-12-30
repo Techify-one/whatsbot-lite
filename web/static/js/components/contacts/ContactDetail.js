@@ -17,7 +17,7 @@ import { EmojiPicker } from './EmojiPicker.js';
 import { Slot } from '../../plugins/slots.js';
 import { SystemMessageCard, ToolCallGroup } from './SystemMessageCard.js';
 import { DEFAULT_PRIVACY, contactLabels, groupTitle, memberLabel } from '../../utils/privacy.js';
-import { CARD_VARIANTS, cardStateKey, groupToolCalls, mediaCaptionOf, isAiContentLabel } from '../../services/messageView.js';
+import { CARD_VARIANTS, cardStateKey, groupToolCalls, openToolCallKey, toggleToolCall, mediaCaptionOf, isAiContentLabel } from '../../services/messageView.js';
 
 const html = htm.bind(h);
 
@@ -1178,12 +1178,11 @@ export function ContactDetail({ phone, onBack, messages, info, contact, onAvatar
 
               if (isToolCall) {
                 // Consecutive tool calls sit side by side; tap one to see its details.
-                const items = toolGroups.byStart.get(i).map((j) => {
-                  const key = cardStateKey(messages[j], j);
-                  return { message: messages[j], key, open: expandedCards.has(key) };
-                });
-                return [dateSeparator, html`<${ToolCallGroup} key=${`tools:${items[0].key}`}
-                  items=${items} fmt=${fmt} onToggle=${toggleCard} />`];
+                const items = toolGroups.byStart.get(i).map((j) => ({ message: messages[j], key: cardStateKey(messages[j], j) }));
+                const keys = items.map((it) => it.key);
+                return [dateSeparator, html`<${ToolCallGroup} key=${`tools:${keys[0]}`}
+                  items=${items} openKey=${openToolCallKey(expandedCards, keys)} fmt=${fmt}
+                  onToggle=${(key) => setExpandedCards((prev) => toggleToolCall(prev, keys, key))} />`];
               }
 
               if (isTranscription) {

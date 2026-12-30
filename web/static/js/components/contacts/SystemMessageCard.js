@@ -69,29 +69,41 @@ export function SystemMessageCard({ message: m, fmt, collapsed = true, onToggleC
 
 // ── Chamadas de ferramenta seguidas, lado a lado ─────────────────
 //
-// Uma linha de botões pequenos (só o nome da ferramenta) que quebra quando não
-// cabe. Os detalhes de cada chamada ABERTA vêm logo abaixo da linha, para os
-// botões não mudarem de lugar. Controlado: o container é dono do que está aberto.
-// `items`: [{ message, key, open }]. O `data-mid` fica no botão enquanto a chamada
-// está fechada e passa para o cartão quando ela abre (nunca em dois lugares).
-export function ToolCallGroup({ items, fmt, onToggle }) {
+// Botões pequenos (só o nome da ferramenta) no lado direito, junto das respostas da
+// IA, com as cores neutras do tema. Nome comprido é cortado; o completo está na dica
+// do mouse e no detalhe. Embaixo há UM quadro de detalhe por grupo: clicar em outro
+// botão troca o conteúdo dele. O quadro fica fora da linha dos botões para eles não
+// mudarem de lugar. Controlado: o container é dono de `openKey`.
+// `items`: [{ message, key }].
+export function ToolCallGroup({ items, openKey = null, fmt, onToggle }) {
+  const current = (items.find((it) => it.key === openKey) || {}).message;
   return html`
-    <div class="wa-card flex justify-center mt-[4px]">
-      <div class="wa-card-body max-w-[75%] min-w-0 flex flex-wrap justify-center gap-1">
-        ${items.map(({ message: m, key, open }) => html`
-          <button key=${key} type="button" data-mid=${open ? null : m._id}
+    <div class="flex flex-col items-end gap-[4px] mt-[6px]">
+      <div class="wa-card-body max-w-[65%] min-w-0 flex flex-wrap justify-end gap-[4px]">
+        ${items.map(({ message: m, key }) => {
+          const open = key === openKey;
+          const name = toolCallName(m.content);
+          return html`
+          <button key=${key} type="button" data-mid=${m._id}
             aria-expanded=${open ? 'true' : 'false'}
-            title=${m.content || ''}
+            title=${name}
             onClick=${() => onToggle(key)}
-            class="max-w-full min-w-0 rounded-[7.5px] px-[10px] py-[4px] text-[12px] leading-[16px] cursor-pointer flex items-center gap-1"
-            style=${`${CARD_VARIANTS.tool_call.style}${open ? ' box-shadow: 0 0 0 1px #fbbf24;' : ''}`}>
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 opacity-80"><path d=${iconPath('tool')}></path></svg>
-            <span class="truncate min-w-0">${toolCallName(m.content)}</span>
-          </button>`)}
+            class="max-w-[180px] min-w-0 rounded-[6px] px-[8px] py-[3px] text-[12px] leading-[16px] cursor-pointer flex items-center gap-[5px] border bg-wa-panel hover:bg-wa-hover ${open ? 'border-wa-teal text-wa-teal' : 'border-wa-border text-wa-secondary'}">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shrink-0 opacity-70"><path d=${iconPath('tool')}></path></svg>
+            <span class="truncate min-w-0">${name}</span>
+          </button>`;
+        })}
       </div>
+      ${current ? html`
+        <div class="wa-card-body max-w-[65%] min-w-0 rounded-[7.5px] px-[10px] pt-[6px] pb-[8px] border border-wa-border bg-wa-panel text-wa-text text-[12.5px] leading-[17px]">
+          <div class="flex items-center gap-[12px] mb-[3px] text-[11px] leading-[16px] text-wa-secondary">
+            <span class="truncate min-w-0">${formatBubbleTime(current.ts)}</span>
+            <button type="button" aria-label="Fechar detalhes" title="Fechar" onClick=${() => onToggle(openKey)}
+              class="ml-auto shrink-0 px-[4px] text-[14px] leading-[16px] cursor-pointer hover:text-wa-text">×</button>
+          </div>
+          <div class="max-h-[260px] overflow-y-auto whitespace-pre-wrap break-words" key=${openKey}
+            dangerouslySetInnerHTML=${{ __html: fmt(current.content) }}></div>
+        </div>` : null}
     </div>
-    ${items.filter((it) => it.open).map(({ message: m, key }) => html`
-      <${SystemMessageCard} key=${`open:${key}`} message=${m} fmt=${fmt}
-        collapsed=${false} onToggleCollapse=${() => onToggle(key)} />`)}
   `;
 }

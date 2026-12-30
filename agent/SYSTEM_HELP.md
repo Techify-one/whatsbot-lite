@@ -38,7 +38,7 @@ O horário continua visível nas mensagens com mídia, sem precisar abrir o arqu
 
 ### Ferramentas usadas pela IA na conversa
 
-Quando a IA usa ferramentas durante o atendimento, elas aparecem na [conversa]({{base_url}}/) como botões pequenos, lado a lado, na ordem em que aconteceram e só com o nome da ferramenta. Clique em um botão para ver os detalhes daquela chamada; clique de novo para fechar. Esses botões aparecem só no painel: o cliente não os recebe.
+Quando a IA usa ferramentas durante o atendimento, elas aparecem na [conversa]({{base_url}}/) como botões pequenos, lado a lado, na ordem em que aconteceram e só com o nome da ferramenta. Clique em um botão para ver os detalhes daquela chamada, em um quadro logo abaixo; clicar em outro botão troca o conteúdo do quadro, e clicar no mesmo fecha. Nomes compridos aparecem cortados no botão e completos no detalhe. Esses botões aparecem só no painel: o cliente não os recebe.
 
 ### Contatos e localizações compartilhados
 

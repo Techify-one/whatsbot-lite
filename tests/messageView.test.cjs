@@ -86,3 +86,19 @@ test('groupToolCalls: junta as seguidas, na ordem, e quebra em outra mensagem ou
     assert.deepEqual([...g.members], [2, 3, 7]);
     assert.equal(groupToolCalls(null, sameDay).byStart.size, 0);
 });
+
+test('chamadas de ferramenta: só uma aberta por grupo, sem mexer nos outros grupos', async () => {
+    const {openToolCallKey, toggleToolCall} = await load();
+    const keys = ['a', 'b', 'c'];
+    let s = toggleToolCall(new Set(['nota']), keys, 'a');
+    assert.equal(openToolCallKey(s, keys), 'a');
+    s = toggleToolCall(s, keys, 'c');
+    assert.deepEqual([...s], ['nota', 'c']);
+    s = toggleToolCall(s, keys, 'c');
+    assert.deepEqual([...s], ['nota']);
+    assert.equal(openToolCallKey(s, keys), null);
+    // O salto da busca só acrescenta a chave: vale a última, e fechar limpa o grupo.
+    s = new Set(['c', 'a']);
+    assert.equal(openToolCallKey(s, keys), 'a');
+    assert.equal(toggleToolCall(s, keys, 'a').size, 0);
+});

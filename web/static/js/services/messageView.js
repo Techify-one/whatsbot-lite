@@ -83,6 +83,29 @@ export function groupToolCalls(messages, isSameDay) {
 }
 
 /**
+ * Qual chamada do grupo está aberta: no máximo UMA, a aberta por último (o Set guarda
+ * a ordem). Assim o quadro de detalhes troca de conteúdo em vez de empilhar.
+ *
+ * @param {Set<string>} expanded
+ * @param {string[]} keys chaves do grupo
+ * @returns {string|null}
+ */
+export function openToolCallKey(expanded, keys) {
+  return [...expanded].filter((k) => keys.includes(k)).pop() ?? null;
+}
+
+/**
+ * Clique num botão do grupo: abre aquela chamada e fecha as outras do MESMO grupo;
+ * se ela já era a aberta, só fecha. Devolve um Set novo.
+ */
+export function toggleToolCall(expanded, keys, key) {
+  const wasOpen = openToolCallKey(expanded, keys) === key;
+  const next = new Set([...expanded].filter((k) => !keys.includes(k)));
+  if (!wasOpen) next.add(key);
+  return next;
+}
+
+/**
  * Stable key for the expanded-cards Set. The thread is keyed by index and older
  * history is prepended, so state must follow the message, not the position.
  * Precedence: `_id` → `msg_id` → `role:ts` → index (degraded fallback).
