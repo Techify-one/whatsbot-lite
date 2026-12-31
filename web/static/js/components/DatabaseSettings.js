@@ -107,10 +107,10 @@ export function DatabaseSettings({ id, onNotify }) {
             <div><span class="font-medium">Backend atual:</span> ${info.dialect}</div>
             <div class="text-xs text-wa-secondary break-all">${info.url_redacted}</div>
             ${info.sqlite_path ? html`
-              <div class="text-xs text-wa-secondary">Arquivo SQLite: ${info.sqlite_path}</div>
+              <div class="text-xs text-wa-secondary break-all">Arquivo SQLite: ${info.sqlite_path}</div>
             ` : null}
             <div class="text-xs text-wa-secondary mt-1">
-              Config persistente: <code>${info.config_file}</code>
+              Config persistente: <code class="break-all">${info.config_file}</code>
             </div>
           </div>
         ` : html`

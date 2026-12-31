@@ -15,7 +15,8 @@
 //
 // Coluna: { key, label, render?(row), sort?: (row)=>valor | true (= row[key]), hidden?: true (oculta por padrão),
 //           hideable?: false (sempre visível), width?/minWidth? (px), menuLabel?, tdClass?,
-//           pinned?: true (fixa à esquerda, sem mover/redimensionar/ocultar — ex.: checkbox de seleção) }
+//           pinned?: true (fixa à esquerda, sem mover/redimensionar/ocultar — ex.: checkbox de seleção),
+//           grow?: true (ocupa a sobra de largura até a pessoa ajustar a coluna; use em uma só) }
 // Props:   tableId (estável e único; sem ele vira "auto:<menu>:<chaves>"), columns, rows, rowKey?(row) (padrão row._key),
 //          onRowClick?, rowClass?(row), actions?(row), empty?, urlSort? (true = params sort/dir; "x" = x_sort/x_dir),
 //          sortState?/onSortChange? (ordenação controlada), defaultSort? {key, dir}, wrapClass?, plain? (tabela crua, sem layout)
@@ -105,9 +106,9 @@ export function DataTable(props) {
   // Mede (layout automático) as colunas sem largura e então trava em layout fixo — antes do paint.
   useLayoutEffect(() => {
     if (!pending || !tableRef.current) return;
-    const got = {};
+    const got = {}, declaradas = new Set(shown.filter((c) => c.width).map((c) => c.key));
     tableRef.current.querySelectorAll("thead th[data-col]").forEach((th) => {
-      const k = th.dataset.col; if (!widthOf(k)) got[k] = Math.max(k === ACT ? 0 : TL_MIN, Math.round(th.getBoundingClientRect().width));
+      const k = th.dataset.col; if (!widthOf(k) && !declaradas.has(k)) got[k] = Math.max(k === ACT ? 0 : TL_MIN, Math.round(th.getBoundingClientRect().width));
     });
     setMeasured((m) => ({ ...m, ...got }));
   });
@@ -185,13 +186,14 @@ export function DataTable(props) {
   const onDragEnd = () => { dragKey.current = null; setDrop(null); };
   const toggle = (key, on) => update((l) => ({ ...l, vis: { ...(l.vis || {}), [key]: on } }));
   const fixed = !pending;
+  const cresce = shown.find((c) => c.grow && !(layout.widths || {})[c.key]); // sem largura no <col>: fica com a sobra
   const totalW = shown.reduce((s, c) => s + (colW(c) || 0), 0) + (widthOf(ACT) || 0);
 
   return html`<div class=${"rt-wrap " + wrapClass}>
     <table ref=${tableRef} class=${"rt" + (fixed ? " rt-fixed" : "")} style=${fixed ? `min-width:${totalW}px` : ""} data-table=${tableId}>
       ${fixed && html`<colgroup>
-        ${shown.map((c) => html`<col key=${c.key} style=${`width:${colW(c)}px`} />`)}
-        <col class="rt-fill-col" />
+        ${shown.map((c) => html`<col key=${c.key} style=${c === cresce ? "" : `width:${colW(c)}px`} />`)}
+        <col class="rt-fill-col" style=${cresce ? "width:0" : ""} />
         <col style=${`width:${widthOf(ACT)}px`} />
       </colgroup>`}
       <thead><tr>

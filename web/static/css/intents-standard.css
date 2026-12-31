@@ -186,6 +186,9 @@ html.dark .is-screen {
   .is-screen { padding: 8px 10px 20px; }
   .is-navigation { padding-right: 43px; gap: 1px 4px; }
   .is-navigation .is-compare { margin-left: 0; }
+  /* The table scrolls sideways inside its own box, so its header no longer follows the page. */
+  .is-table-box { overflow-x: auto; }
+  .is-table thead th { top: 0; }
   .is-toolbar { padding-right: 44px; }
   .is-editor-bar h1 { font-size: 16px; }
   .is-field-grid { grid-template-columns: minmax(0,1fr); }
