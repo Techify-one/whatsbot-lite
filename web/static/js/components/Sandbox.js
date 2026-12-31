@@ -450,13 +450,13 @@ export function Sandbox({ onBack }) {
 
   return html`
     <div class="flex flex-col h-full">
-      <div class="flex flex-wrap items-center gap-[10px] px-[14px] py-[8px] bg-wa-panel border-b border-wa-border shrink-0">
+      <div class="flex flex-wrap items-center gap-[10px] pl-[14px] pr-[60px] py-[8px] bg-wa-panel border-b border-wa-border shrink-0">
         ${onBack ? html`<button onClick=${onBack} title="Voltar para o início" aria-label="Voltar para o início"
           class="w-[32px] h-[32px] flex items-center justify-center rounded-full hover:bg-wa-hover transition-colors shrink-0 text-wa-secondary">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 4l1.4 1.4L7.8 11H20v2H7.8l5.6 5.6L12 20l-8-8 8-8z"/></svg>
         </button>` : null}
         <span class="text-[13px] font-semibold text-wa-text uppercase tracking-wide shrink-0">Sandbox</span>
-        <form class="flex items-center gap-[8px]" onSubmit=${(e) => { e.preventDefault(); connect(phoneInput, false, startAi); }}>
+        <form class="flex flex-wrap items-center gap-[8px] min-w-0" onSubmit=${(e) => { e.preventDefault(); connect(phoneInput, false, startAi); }}>
           <label class="text-[12px] text-wa-secondary">Número do cliente</label>
           <input type="text" value=${phoneInput} onInput=${(e) => setPhoneInput(e.target.value)} placeholder=${SANDBOX_DEFAULT_PHONE}
             class="wa-field border border-wa-border rounded px-[8px] py-[4px] text-[13px] w-[150px] focus:border-wa-teal focus:outline-none" />

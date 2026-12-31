@@ -239,7 +239,7 @@ export function ContactList({ contacts, loading, unreadOnly, onToggleUnread, sea
       </div>
       ` : html`
       <!-- Green header bar -->
-      <div class="h-[59px] flex items-center justify-between px-4 ${headerBg} shrink-0 transition-colors">
+      <div class="lista-topo h-[59px] flex items-center justify-between px-4 ${headerBg} shrink-0 transition-colors">
         <div class="flex items-center gap-3">
           <button
             onClick=${onToggleArchived}
