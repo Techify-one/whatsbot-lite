@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
+import { useCaixaFlutuante } from '../../hooks/useCaixaFlutuante.js';
 import { updateContactInfo, updateContactTags, createTag } from '../../services/api.js';
 import { CloseIcon, DefaultAvatar, GroupAvatar, TrashIcon, PlusIcon } from './icons.js';
 import { avatarUrl } from './utils.js';
@@ -28,6 +29,8 @@ export function ContactInfoPanel({ phone, info, contactTags, globalTags, onGloba
   const [newTagName, setNewTagName] = useState('');
   const [newTagColor, setNewTagColor] = useState(TAG_COLORS[0]);
   const tagDropdownRef = useRef(null);
+  const tagInputRef = useRef(null);
+  const tagListaRef = useCaixaFlutuante(tagInputRef, showTagDropdown);
 
   // Sync form when info/phone changes
   useEffect(() => {
@@ -212,6 +215,7 @@ export function ContactInfoPanel({ phone, info, contactTags, globalTags, onGloba
               <!-- Tag search / add dropdown -->
               <div class="relative" ref=${tagDropdownRef}>
                 <input
+                  ref=${tagInputRef}
                   type="text"
                   value=${tagSearch}
                   onInput=${(e) => { setTagSearch(e.target.value); setShowTagDropdown(true); setCreatingTag(false); }}
@@ -221,7 +225,7 @@ export function ContactInfoPanel({ phone, info, contactTags, globalTags, onGloba
                 />
 
                 ${showTagDropdown ? html`
-                  <div class="absolute left-0 right-0 top-full mt-1 bg-wa-panel border border-wa-border rounded-[8px] shadow-lg z-10 max-h-[200px] overflow-y-auto wa-scrollbar">
+                  <div ref=${tagListaRef} class="absolute left-0 right-0 top-full mt-1 bg-wa-panel border border-wa-border rounded-[8px] shadow-lg z-[60] max-h-[200px] overflow-y-auto wa-scrollbar">
                     ${!creatingTag ? html`
                       ${availableTags.map(([name, tagData]) => html`
                         <button

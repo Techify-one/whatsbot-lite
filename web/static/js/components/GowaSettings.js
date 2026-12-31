@@ -233,11 +233,11 @@ export function GowaSettings({ id, autoCheck, onAutoCheckChange, onNotify }) {
                 ` : null}
                 ${latest ? html`
                   <span class="text-xs text-wa-secondary">
-                    Última: <span class="font-mono font-semibold ${updateAvailable ? 'text-blue-600' : 'text-green-600'}">${latest}</span>
+                    Última: <span class="font-mono font-semibold ${updateAvailable ? 'text-blue-600' : 'text-green-700'}">${latest}</span>
                   </span>
                 ` : null}
                 ${!checking && latest && !updateAvailable && installedKnown && !info?.recommended_update_available ? html`
-                  <span class="text-xs text-green-600 font-medium">Atualizado</span>
+                  <span class="text-xs text-green-700 font-medium">Atualizado</span>
                 ` : null}
                 ${updateAvailable && latestSupported ? html`
                   <span class="text-xs text-blue-600 font-medium">Nova versão disponível</span>

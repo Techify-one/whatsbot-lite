@@ -38,23 +38,23 @@ Nunca invente itens ou preços fora do cardápio. Se não souber responder, diga
 
 function StepDots({ step }) {
   return html`
-    <div class="flex items-center justify-center gap-2 mb-6">
+    <div class="flex items-start sm:items-center justify-center gap-1 sm:gap-2 mb-6">
       ${STEPS.map((label, i) => {
         const n = i + 1;
         const done = n < step;
         const active = n === step;
         return html`
-          <div key=${n} class="flex items-center gap-2">
-            <div class="flex items-center gap-1.5">
+          <div key=${n} class="flex items-start sm:items-center gap-1 sm:gap-2">
+            <div class="flex flex-col sm:flex-row items-center gap-1 sm:gap-1.5 w-[64px] sm:w-auto">
               <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors ${
                 done || active
                   ? 'bg-wa-teal text-white shadow-sm shadow-wa-teal/40'
                   : 'bg-wa-panel text-wa-secondary border-2 border-wa-border'}">
                 ${done ? '✓' : n}
               </div>
-              <span class="text-xs ${active ? 'text-wa-teal font-semibold' : 'text-wa-secondary'}">${label}</span>
+              <span class="text-[11px] sm:text-xs text-center ${active ? 'text-wa-teal font-semibold' : 'text-wa-secondary'}">${label}</span>
             </div>
-            ${n < STEPS.length ? html`<div class="w-5 h-0.5 rounded-full ${n < step ? 'bg-wa-teal' : 'bg-wa-border'}"></div>` : null}
+            ${n < STEPS.length ? html`<div class="w-2.5 sm:w-5 mt-[13px] sm:mt-0 h-0.5 rounded-full ${n < step ? 'bg-wa-teal' : 'bg-wa-border'}"></div>` : null}
           </div>
         `;
       })}

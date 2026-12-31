@@ -497,7 +497,7 @@ export function ConfigPanel({ config, saving, onSave, onNotify, connected, accou
         aria-label="Seções do painel"
         class="bg-wa-bg border border-wa-border rounded-xl p-1.5 shadow-sm scroll-mt-4 overflow-x-auto"
       >
-        <div class="flex min-w-max sm:min-w-0 gap-1">
+        <div class="flex gap-1">
           ${PANEL_TABS.map((tab) => html`
             <a
               key=${tab.id}
@@ -505,7 +505,7 @@ export function ConfigPanel({ config, saving, onSave, onNotify, connected, accou
               href=${panelTabHref(tab.id)}
               aria-current=${activeTab === tab.id ? 'page' : undefined}
               onClick=${(event) => selectPanelTab(event, tab.id)}
-              class="flex-1 min-w-[130px] px-4 py-2.5 rounded-lg text-sm font-semibold text-center no-underline transition-colors ${activeTab === tab.id
+              class="flex-1 min-w-0 px-2 sm:px-4 py-2.5 rounded-lg text-sm font-semibold text-center no-underline transition-colors ${activeTab === tab.id
                 ? 'bg-wa-teal text-white shadow-sm'
                 : 'text-wa-secondary hover:bg-wa-hover hover:text-wa-text'}"
             >${tab.label}</a>
@@ -1255,11 +1255,11 @@ export function ConfigPanel({ config, saving, onSave, onNotify, connected, accou
                 </span>
                 ${latestVersion ? html`
                   <span class="text-xs text-wa-secondary">
-                    Última: <span class="font-mono font-semibold ${updateAvailable ? 'text-blue-600' : 'text-green-600'}">${latestVersion}</span>
+                    Última: <span class="font-mono font-semibold ${updateAvailable ? 'text-blue-600' : 'text-green-700'}">${latestVersion}</span>
                   </span>
                 ` : null}
                 ${!checkingUpdate && !updateAvailable && latestVersion ? html`
-                  <span class="text-xs text-green-600 font-medium">Atualizado</span>
+                  <span class="text-xs text-green-700 font-medium">Atualizado</span>
                 ` : null}
                 ${updateAvailable ? html`
                   <span class="text-xs text-blue-600 font-medium">Nova versão disponível</span>

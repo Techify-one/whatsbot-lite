@@ -988,10 +988,13 @@ html.dark .bg-pink-50, html.dark .bg-pink-100 { background-color: rgba(236, 72, 
 html.dark .border-pink-100, html.dark .border-pink-200 { border-color: rgba(236, 72, 153, 0.40); }
 html.dark .text-pink-600, html.dark .text-pink-700, html.dark .text-pink-800 { color: #f9a8d4; }
 
-/* Form fields: fixed gray surface + black text, readable in both themes.
-   A dedicated class so the dark utility overrides above never touch it. */
+/* Form fields. Light: fixed gray surface + black text. Dark: follows the tokens, with an
+   inset ring (not a border) so a field without a border utility still has an outline. */
 .wa-field { background-color: #e5e7eb; color: #000; }
 .wa-field::placeholder { color: #6b7280; }
+html.dark .wa-field { background-color: rgb(var(--wa-inputBg)); color: rgb(var(--wa-text)); box-shadow: inset 0 0 0 1px rgb(var(--wa-border)); }
+html.dark .wa-field::placeholder { color: rgb(var(--wa-secondary)); }
+html.dark .wa-field:focus { box-shadow: inset 0 0 0 1px rgb(var(--wa-teal)); }
 
 /* Native dialog keeps focus inside the install guide and restores it on close. */
 .pwa-menu-button { display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0.625rem 1rem; text-align: left; font-size: 14px; color: rgb(var(--wa-text)); }
@@ -1044,6 +1047,17 @@ html body.h-dvh, html .h-dvh.app-safe-area { height: var(--app-h, 100dvh); }
 
 /* Floating gear: sits inside the safe area (notch / status bar), 12px from the edges. */
 .app-gear { top: max(0.75rem, env(safe-area-inset-top)); right: max(0.75rem, env(safe-area-inset-right)); }
+/* The page header stays put while the page scrolls and keeps the gear corner free: content
+   passes behind the header instead of ending up under the gear. */
+.page-header { position: sticky; top: 0; z-index: 45; margin: -1rem -1rem .5rem; padding: .75rem 4rem .5rem 1rem; background: rgb(var(--wa-panel)); }
+/* Links to a setting (#id) stop below the fixed header. */
+main:has(.page-header) { scroll-padding-top: 3.75rem; }
+/* Screen as tall as the window (Execuções): the header stays and only the list scrolls. */
+.page-wrap--tela { display: flex; flex-direction: column; }
+.page-wrap--tela > .page-header { flex: none; }
+.page-wrap--tela > :last-child { flex: 1 1 0; min-height: 0; }
+/* Phone: the conversation list is as wide as the screen, so its header leaves room for the gear. */
+@media (max-width: 767.98px) { .lista-topo.lista-topo { padding-right: 3.75rem; } }
 
 /* ── Searchable model picker (Chat composer) ──────────────────────────────────────────── */
 .model-picker { position: relative; min-width: 0; }

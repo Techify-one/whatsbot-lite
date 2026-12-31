@@ -299,7 +299,7 @@ function GearMenu({ tab, onTabChange, onHome, pluginScreens, hasPassword, onLogo
 
 function PageHeader({ title, onBack }) {
   return html`
-    <div class="flex items-center gap-3 mb-4">
+    <div class="page-header flex items-center gap-3">
       <button
         onClick=${onBack}
         class="w-[36px] h-[36px] flex items-center justify-center rounded-full hover:bg-wa-hover transition-colors"
@@ -877,7 +877,7 @@ function App({ onLogout, hasPassword }) {
                       <${CostsDashboard} />
                     </div>`
                   : tab === 'executions'
-                    ? html`<div class="page-wrap max-w-5xl mx-auto p-4 h-full">
+                    ? html`<div class="page-wrap page-wrap--tela max-w-5xl mx-auto p-4 h-full">
                         <${PageHeader} title="Execuções" onBack=${() => {
                           if (window.location.pathname.match(/^\/executions\/\d+$/)) {
                             nav.swap('/executions');
